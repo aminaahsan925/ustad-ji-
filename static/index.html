@@ -8,23 +8,35 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%23f2a51a' d='M4 26V18h6v8zm9 0V12h6v14zm9 0V5h6v21z'/></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gulzar&family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gulzar&family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=JetBrains+Mono:wght@500&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div id="stage" role="img" aria-label="A glass tank of liquid gold. Its level shows sales, and coins pour out of each leak.">
+  <div id="loader" role="status" aria-label="Loading"><p id="percent" aria-hidden="true">000</p><i></i></div>
+  <div class="hud">
+    <p class="brand">Izafa <span class="urdu" lang="ur" dir="rtl">اضافہ</span></p>
+    <div id="counter" hidden>
+      <p>Is month lost</p>
+      <p id="lost">Rs 0</p>
+      <p id="lost-now"></p>
+    </div>
+    <button type="button" id="motion">Pause animation</button>
+  </div>
+  <div class="room" aria-hidden="true"><ol id="log"></ol><p id="coords"></p></div>
+  <div id="stage" role="img" aria-label="A dark, snowy street with one glowing shop. Behind it are the shop's sales, its lost customers frozen in ice, and a gate that only the owner can open.">
   </div>
   <div class="page">
   <header>
     <div class="wrap">
-      <h1>Izafa <span class="urdu" lang="ur" dir="rtl">اضافہ</span></h1>
-      <p class="tag">Finds what is leaking your sales, fixes it, learns, and moves to the next.</p>
-      <a class="begin" href="#choose" id="begin">Find the leak</a>
+      <h1 lang="ur-Latn">Sales gir gayi? <span>Agent dhoondhega kyun.</span></h1>
+      <p class="tag">It finds where the money goes, tests a fix with your approval, and checks if it really worked.</p>
+      <a class="begin" href="#choose" id="begin">Go inside the shop</a>
     </div>
   </header>
 
   <main class="wrap">
     <section id="choose">
+      <h2>Whose sales fell?</h2>
       <p class="source" id="source">Mock data only</p>
       <nav id="tabs" aria-label="Choose a business"></nav>
       <button type="button" id="open-upload" class="link">Use your own sales file</button>
@@ -80,6 +92,8 @@
     </form>
   </main>
   </div>
+  <script src="vendor/gsap.min.js"></script>
+  <script src="vendor/ScrollTrigger.min.js"></script>
   <script src="app.js"></script>
   <script type="module" src="stage.js"></script>
 </body>

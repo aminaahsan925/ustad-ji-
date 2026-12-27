@@ -1,7 +1,23 @@
 // Shows the run exactly as the server reports it. Every number on screen comes from the API.
 const $ = (id) => document.getElementById(id);
 const rs = (n) => (n < 0 ? "-Rs " : "Rs ") + Math.abs(Math.round(n)).toLocaleString("en-US");
-const PACE = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 650;
+
+// Animation follows the device setting until the owner uses the button
+let saved = null;
+try { saved = localStorage.getItem("motion"); } catch { /* storage is off */ }
+let PACE;
+function setMotion(on) {
+  window.calm = !on;
+  PACE = on ? 650 : 0;
+  document.documentElement.classList.toggle("calm", !on);
+  $("motion").textContent = on ? "Pause animation" : "Play animation";
+  document.dispatchEvent(new Event("motion"));
+}
+setMotion(saved ? saved === "on" : !matchMedia("(prefers-reduced-motion: reduce)").matches);
+$("motion").onclick = () => {
+  setMotion(window.calm);
+  try { localStorage.setItem("motion", window.calm ? "off" : "on"); } catch { /* storage is off */ }
+};
 
 let businesses = [], runId = null, current = null, lastSeq = 0, source = null;
 let queue = [], playing = false, session = 0, planner = "";
@@ -32,10 +48,11 @@ function showError(message) {
   $("error").hidden = !message;
 }
 
-// The 3D tank draws whatever is in this object. See stage.js.
+// The 3D world draws whatever is in this object. See stage.js.
 
-window.scene = { level: 0.8, leaks: {}, rain: false, scan: false, focus: null, days: 0 };
-const SHORT = { lost_customers: "Lost customers", discounts: "Losing discount", quiet_day: "Quiet day" };
+window.scene = { name: null, title: "", glow: 1, weeks: [], normal: 0, view: null, rain: false, scan: false, ghosts: [], thaw: 0, stay: null, tag: null, days: null, quiet: 0, gate: "closed", flow: false, burst: 0 };
+const VIEW = { lost_customers: "ice", discounts: "tag", quiet_day: "days" };
+const SHORT = { discounts: "Losing discount", quiet_day: "Quiet day" };
 let fixedBefore = new Set(); // leaks closed earlier in this journey
 let working = null; // the leak being fixed now
 
@@ -43,24 +60,87 @@ function setScene(change) {
   Object.assign(window.scene, change);
   document.dispatchEvent(new Event("scene"));
 }
-function setLeak(id, size, state) {
-  const leaks = window.scene.leaks, biggest = Math.max(size, ...Object.values(leaks).map((x) => x.rupees));
-  leaks[id] = { label: SHORT[id], amount: rs(size), rupees: size, state: state || leaks[id]?.state || (fixedBefore.has(id) ? "fixed" : "open") };
-  for (const x of Object.values(leaks)) x.size = x.rupees / biggest;
-  setScene({});
+function setLeak(id, size) {
+  const state = fixedBefore.has(id) ? "fixed" : "open";
+  if (id !== "lost_customers") return setScene({ [VIEW[id]]: window.scene[VIEW[id]] || { label: SHORT[id], amount: rs(size), state } });
+  if (window.scene.ghosts.length) return;
+  const mine = session;
+  if (state === "fixed") setScene({ thaw: 1 });
+  api(`/businesses/${current.business_id}/lost`).then((list) => {
+    if (mine === session) setScene({ ghosts: list.map((g) => ({ ...g, when: shortDay(g.last_order) })) });
+  }).catch(() => {}); // the story goes on without them
 }
 function markLeak(id, state) {
-  if (window.scene.leaks[id]) window.scene.leaks[id].state = state;
+  const leak = window.scene[VIEW[id]];
+  if (leak) leak.state = state;
   setScene({});
+}
+const thaw = (to) => { if (working === "lost_customers") setScene({ thaw: Math.max(window.scene.thaw, to) }); };
+const shortDay = (day) => new Date(day + "T00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
+// The war room: the agent's own findings, in a few words
+
+const lines = [];
+let typing = false;
+function log(line, bad) {
+  lines.push([line, bad]);
+  if (!typing) type();
+}
+async function type() {
+  typing = true;
+  while (lines.length) {
+    const [line, bad] = lines.shift(), item = el("li", { className: bad ? "bad" : "" });
+    $("log").append(item);
+    while ($("log").children.length > 6) $("log").firstChild.remove();
+    for (let i = 1; i <= line.length && !window.calm; i++) {
+      item.textContent = line.slice(0, i) + "_";
+      await new Promise((r) => setTimeout(r, lines.length > 2 ? 6 : 22));
+    }
+    item.textContent = line;
+  }
+  typing = false;
+}
+const LOG = {
+  read_sales: (r) => [`Sales ${r.sales_change_pct}%`, r.sales_change_pct < 0],
+  check_weather: (r) => ({ GUILTY: ["Rain theory: confirmed", true], CLEARED: ["Rain theory: rejected"], NO_DROP: ["Rain theory: no drop to explain"] }[r.verdict] || ["Rain theory: no records"]),
+  check_lost_customers: (r) => r.count ? [`Lost customers: ${r.count}`, true] : ["Lost customers: none"],
+  check_discounts: (r) => r.size ? [`${r.offer}: ${r.margin_pct}% margin`, true] : ["Discounts: safe"],
+  check_quiet_days: (r) => r.size ? [`${r.day_name}: too quiet`, true] : ["Quiet days: none"],
+  recall_lessons: (r) => [`Lessons recalled: ${r.lessons.length}`],
+  rank_leaks: (r) => [r.chosen ? `Target: ${r.leaks.find((x) => x.id === r.chosen).name.toLowerCase()}` : "Target: none"],
+  get_segments: (r) => [`Customer groups: ${r.segments.length}`],
+  test_easy_fix: (r) => r.fits ? ["Easy fix: fits"] : ["Easy fix: rejected", true],
+  compare_targets: () => ["Target group: locked"],
+  check_offer: (r) => r.review.passed ? ["Margin check: safe"] : ["Margin check: blocked", true],
+  repair_offer: (r) => r.review.passed ? ["Margin check: safe"] : ["Margin check: still blocked", true],
+  measure_results: (r) => [`Bought: ${r.offered_bought} of ${r.offered}`],
+  judge_offer: (r) => [`Verdict: ${r.decision.toLowerCase()}`, r.decision === "STOP"],
+};
+
+// The money being lost: the gap between the two periods, and what that means every second
+
+const loss = { month: 0, since: performance.now(), back: 0, won: null };
+function tick() {
+  const passed = (performance.now() - loss.since) / 1000, up = window.calm ? 1 : Math.min(1, passed / 2.4);
+  $("lost").textContent = rs(loss.month * (1 - (1 - up) ** 3));
+  // Approval stops the loss and runs it back to zero. What really came back is shown only once it is measured.
+  const rewind = loss.back ? Math.max(0, 1 - (performance.now() - loss.back) / 3500) : 1, until = loss.back ? (loss.back - loss.since) / 1000 : passed;
+  $("lost-now").textContent = loss.won !== null ? `${rs(loss.won)} real profit won back` : `Rs ${((loss.month / 28 / 86400) * until * rewind).toFixed(2)} ${loss.back ? "running back" : "gone since you opened this"}`;
+  setTimeout(tick, window.calm ? 1000 : up < 1 || loss.back ? 40 : 100);
 }
 
 // Start screen
 
 function drawBusiness(b) {
   current = b;
-  const best = Math.max(b.sales_before, b.sales_now);
   working = null;
-  setScene({ name: b.business_id, from: 0.92 * b.sales_before / best, level: 0.92 * b.sales_now / best, leaks: {}, rain: false, scan: false, focus: null });
+  const sales = b.weeks.map((w) => w.sales), lost = Math.max(0, b.sales_before - b.sales_now);
+  setScene({ name: b.business_id, title: b.title, glow: Math.max(0.15, Math.min(1, 1 - 2 * lost / b.sales_before)), weeks: sales, normal: lost ? Math.max(...sales.slice(0, Math.ceil(sales.length / 2))) : 0,
+    view: null, rain: false, scan: false, ghosts: [], thaw: 0, stay: null, tag: null, days: null, gate: "closed", flow: false,
+    change: `${b.change_pct > 0 ? "+" : ""}${b.change_pct}% sales`, gap: rs(-lost) });
+  Object.assign(loss, { month: lost, since: performance.now(), back: 0, won: null });
+  $("counter").hidden = !lost;
+  $("log").replaceChildren();
   document.querySelectorAll("#tabs button").forEach((t) => t.setAttribute("aria-pressed", t.dataset.id === b.business_id));
   $("source").textContent = b.is_sample ? "Mock data only" : "Your uploaded file";
   const down = b.change_pct < 0;
@@ -72,6 +152,7 @@ function drawBusiness(b) {
   $("chart").style.gridTemplateColumns = `repeat(${b.weeks.length}, minmax(1.75rem, 1fr))`;
   $("chart").replaceChildren(...b.weeks.map((w) => {
     const date = new Date(w.start + "T00:00"), bar = el("i");
+    bar.style.animationDelay = b.weeks.indexOf(w) * 70 + "ms";
     bar.style.height = (w.sales / top) * 5.25 + "rem";
     return el("div", {}, text("b", Math.round(w.sales / 1000) + "k"), bar, text("span", date.getDate()),
       text("span", date.toLocaleDateString("en-GB", { month: "short" })));
@@ -204,6 +285,7 @@ function groupTable(caption, head, rows) {
 
 const SHOW = {
   step_started(d) {
+    if (d.tool === "check_weather") setScene({ rain: true });
     const item = el("li", {}, text("h3", d.title), text("p", d.reason, "why"));
     item.dataset.step = d.step;
     // Name the planner once, and again only if it changes.
@@ -216,69 +298,87 @@ const SHOW = {
     const item = document.querySelector(`li[data-step="${d.step}"]`), [found, problem] = FOUND[d.tool](d.result);
     item.classList.add(problem ? "found" : "done");
     const leak = { check_lost_customers: "lost_customers", check_discounts: "discounts", check_quiet_days: "quiet_day" }[d.tool];
-    if (leak && d.result.size) { setLeak(leak, d.result.size); setScene({ focus: leak }); }
-    if (d.tool === "rank_leaks") setScene({ focus: d.result.chosen });
-    if (d.tool === "check_weather") setScene({ rain: d.result.verdict === "GUILTY" });
+    log(...LOG[d.tool](d.result));
+    if (d.result.clue?.ended) log("Offer expired " + shortDay(d.result.clue.ended), true);
+    if (d.tool === "check_quiet_days" && d.result.size) setScene({ quiet: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].indexOf(d.result.day_name) });
+    if (leak && d.result.size) { setLeak(leak, d.result.size); setScene({ view: VIEW[leak] }); }
+    if (d.tool === "read_sales") setScene({ view: "sales" });
+    if (d.tool === "check_weather") setScene({ view: "sales", rain: d.result.verdict === "GUILTY" });
+    if (d.tool === "rank_leaks") { working = d.result.chosen; setScene({ view: VIEW[working] || "sales", rain: false }); }
+    // The ice melts as the campaign is built
+    thaw({ get_segments: 0.2, test_easy_fix: 0.4, compare_targets: 0.6, check_offer: 0.8, repair_offer: 0.8 }[d.tool] || 0);
     item.append(text("p", found, "out"));
-    if (d.tool === "get_segments") add(el("section", { className: "card" }, groupTable("Your three customer groups, spending in rupees",
+    if (d.tool === "get_segments") add(el("details", { className: "more" }, text("summary", "See the customer groups"), groupTable("Your three customer groups, spending in rupees",
       ["Group", "People", "Before", "Now"], d.result.segments.map((g) => [g.name, g.customers, g.spent_before.toLocaleString("en-US"), g.spent_after.toLocaleString("en-US")]))));
   },
   verdict(d) {
     const sized = d.leaks.filter((x) => x.size);
     working = d.chosen;
     sized.forEach((x) => setLeak(x.id, x.size));
-    setScene({ rain: d.why === "weather", focus: d.chosen });
+    setScene({ rain: d.why === "weather", view: VIEW[d.chosen] || "sales" });
+    if (d.why === "weather") log("Cause: the weather", true);
     add(el("section", { className: "card verdict" }, text("h2", d.headline), d.guess ? text("p", d.guess.text) : null, text("p", d.explanation),
       sized.length ? bars(sized.map((x) => ({ label: x.name, value: x.size }))) : null,
       sized.length ? text("p", "Leak size every 4 weeks. Not all of it can be won back.", "by") : null, writer(d.written_by)));
   },
   blocked(d) {
+    setScene({ gate: "closed" });
     add(el("section", { className: "card blocked" }, text("h2", "Margin Guardian blocked my offer"), ...d.reasons.map((r) => text("p", r))));
   },
   offer(d) {
-    setScene({ focus: null });
+    thaw(1);
+    setScene({ view: "gate", gate: "waiting" });
+    log("Waiting for the owner");
     const input = el("input", { required: true, maxLength: 200, autocomplete: "off", placeholder: "15% se zyada nahi, budget 40 hazar" });
     input.setAttribute("aria-label", "Your own limits");
     const refuse = el("form", { className: "refuse" }, text("label", "Not happy? Say it your way, in English or Roman Urdu"),
       el("div", { className: "row" }, input, el("button", { textContent: "Change it" })));
-    const approve = el("button", { type: "button", className: "primary", textContent: "Approve this offer" });
+    const approve = el("button", { type: "button", className: "primary", textContent: "Approve and open the gate" });
     refuse.onsubmit = (e) => { e.preventDefault(); decide(card, "refuse", { text: input.value }); };
     approve.onclick = () => decide(card, "approve", { plan_version: d.plan_version });
-    const card = el("section", { className: "card" }, text("h2", d.headline), text("p", d.explanation),
+    const card = el("section", { className: "card gate" }, text("h2", d.headline), text("p", d.explanation),
       el("ul", { className: "checks" }, ...d.checks.filter((c) => c.id !== "unchanged").map((c) => el("li", {},
         text("span", c.passed ? "✓" : "✗", c.passed ? "good" : "bad"), text("span", `${c.rule}: ${c.actual}`)))),
-      writer(d.written_by), el("div", { className: "decide" }, el("div", { className: "actions" }, approve), refuse));
+      writer(d.written_by), el("div", { className: "decide" }, text("p", "The gate is locked. Nothing starts until you approve.", "locked"), el("div", { className: "actions" }, approve), refuse));
     add(card);
   },
   no_offer(d) { add(el("section", { className: "card" }, text("p", d.text))); },
   refused(d) {
     clearControls();
+    log("Owner said no: new limits", true);
+    setScene({ gate: "closed", view: VIEW[working] || "gate" });
     add(el("div", { className: "owner" }, text("p", `“${d.words}”`), text("p", `Understood: ${d.understood.join(", ")}`),
       text("p", `Read by ${d.read_by === "Gemini" ? "Gemini" : "built-in rules"}. Kept: ${d.kept.join(", ").toLowerCase()}`, "by")));
   },
   approved(d) {
     clearControls();
     markLeak(working, "testing");
-    setScene({ focus: working });
+    thaw(1);
+    log("Owner approved: gate open");
+    setScene({ view: "gate", gate: "open", flow: true });
+    loss.back = performance.now();
     add(el("section", { className: "card" }, text("h2", "The offer is live"), text("p", d.text)));
     liveControls();
   },
-  time_passed(d) { setScene({ focus: null, days: window.scene.days + (d.simulated ? 1 : 0) }); clearControls(); add(text("p", d.text, "passed")); },
+  time_passed(d) { setScene({ view: VIEW[working] || "shop" }); clearControls(); add(text("p", d.text, "passed")); },
   result(d) {
     const m = d.measured, labels = { KEEP: "good", NARROW: "", STOP: "bad" };
     const card = el("section", { className: "card result" }, text("h2", d.headline, labels[d.decision]),
       bars([{ label: "What the offer seemed to earn", value: m.profit }, { label: d.action === "reprice" ? "What the old deal would have earned" : "What would have come anyway", value: m.expected, grey: true }]),
       el("div", { className: "truth" }, text("span", "Real extra profit"), text("strong", rs(m.extra_profit), m.extra_profit > 0 ? "good" : "bad")),
       text("p", d.explanation),
-      groupTable("Who bought", ["Group", d.action === "reprice" ? "New deal" : "Offer", d.action === "reprice" ? "Old deal" : "No offer", "Real extra"], m.parts.map((p) => [p.label, p.offered_pct + "%", p.held_pct + "%", rs(p.extra)])),
+      el("details", {}, text("summary", "See who bought"), groupTable("Who bought", ["Group", d.action === "reprice" ? "New deal" : "Offer", d.action === "reprice" ? "Old deal" : "No offer", "Real extra"], m.parts.map((p) => [p.label, p.offered_pct + "%", p.held_pct + "%", rs(p.extra)]))),
       writer(d.written_by));
     add(card);
-    setScene({ focus: working });
+    if (working === "lost_customers") setScene({ stay: m.offered ? m.offered_bought / m.offered : 0 });
+    setScene({ view: VIEW[working] || "shop", burst: window.scene.burst + (d.decision === "KEEP" ? 1 : 0) });
+    if (m.extra_profit > 0) loss.won = m.extra_profit;
+    else setScene({ flow: false });
     markLeak(working, d.decision === "STOP" ? "open" : d.status === "RUNNING" ? "testing" : "fixed");
     if (d.status === "RUNNING") liveControls();
   },
   report(d) {
-    setScene({ focus: null });
+    setScene({ view: VIEW[d.next?.same_leak ? working : null] || "shop", gate: "closed", flow: false });
     const next = d.next && (d.next.same_leak ? "The leak is still open. Next time I will try a gift, not a discount."
       : `Next leak: ${d.next.name.toLowerCase()}, ${rs(d.next.size)} every 4 weeks.`);
     const go = el("button", { type: "button", className: "primary", textContent: d.next ? (d.next.same_leak ? "Try it another way" : "Fix the next leak") : "Look for more leaks" });
@@ -289,6 +389,8 @@ const SHOW = {
   },
   stopped(d) {
     clearControls();
+    log("Owner stopped the offer", true);
+    setScene({ gate: "closed", view: "gate" });
     markLeak(working, "open");
     const go = el("button", { type: "button", textContent: "Move to the next leak" });
     go.onclick = () => keepGoing(go);
@@ -450,6 +552,7 @@ function open(b) {
   history.replaceState(null, "", b.is_sample ? location.pathname : "#b-" + b.business_id);
   drawBusiness(b);
   toStory();
+  ScrollTrigger.refresh();
 }
 
 // Past the opening screen, to the business
@@ -473,14 +576,19 @@ function before(run) {
   return { stops, extra_profit: stops.reduce((sum, s) => sum + s.extra_profit, 0) };
 }
 
+window.flight = { into: 0, out: 0 }; // how far the camera has flown into the shop, and out to the sales valley
+let loaded = false;
 async function load() {
   try {
     businesses = await api("/businesses");
   } catch (error) {
+    loaded = true;
     return showError("The app could not load. Please refresh the page.");
   }
   drawTabs();
-  drawBusiness(businesses[0]);
+  drawBusiness(businesses.find((b) => b.business_id === "restaurant") || businesses[0]);
+  tick();
+  loaded = true;
 
   const saved = location.hash.slice(1);
   try {
@@ -499,7 +607,6 @@ async function load() {
       lockSuspect(run.suspect);
       drawJourney(run.journey.stops.some((s) => s.cycle < run.cycle) ? { ...run.journey, ...before(run) } : { stops: [] });
       for (const e of run.events) { show(e.type, e.data); lastSeq = e.seq; }
-      window.scene.days = 0;
       toStory(false);
       listen();
     }
@@ -510,14 +617,44 @@ async function load() {
 }
 load();
 
-// Cards lean towards the mouse. Touch screens and reduced motion keep them flat.
-if (matchMedia("(hover: hover) and (prefers-reduced-motion: no-preference)").matches) {
+// Scrolling flies the camera (GSAP ScrollTrigger), and each part of the page fades and sharpens as it arrives
+
+gsap.registerPlugin(ScrollTrigger);
+const moved = () => document.dispatchEvent(new Event("scene"));
+gsap.timeline({ scrollTrigger: { trigger: "header", start: "top top", end: "bottom 15%", scrub: 1.2 }, onUpdate: moved })
+  .to(window.flight, { into: 1, ease: "none", duration: 1 }, 0)
+  .to("header .wrap", { autoAlpha: 0, y: -90, filter: "blur(14px)", ease: "none", duration: 0.45 }, 0);
+gsap.to(window.flight, { out: 1, ease: "none", onUpdate: moved, scrollTrigger: { trigger: "#start", start: "top 95%", end: "top 25%", scrub: 1.2 } });
+for (const part of ["#choose", "#start"]) {
+  gsap.from(part, { opacity: 0, filter: "blur(16px)", ease: "none", scrollTrigger: { trigger: part, start: "top 98%", end: "top 62%", scrub: 0.8 } });
+}
+
+// Loading screen: counts up while the data and the world get ready, and never holds the page for more than 9 seconds
+
+const started = performance.now();
+let count = 0;
+document.addEventListener("world", () => ScrollTrigger.refresh());
+(function loading() {
+  const late = performance.now() - started > 9000;
+  const ready = 35 + (loaded ? 30 : 0) + (window.worldReady ? 35 : 0);
+  count = late || (window.calm && ready === 100) ? 100 : Math.min(ready, count + 1.3);
+  $("percent").textContent = String(Math.floor(count)).padStart(3, "0");
+  $("loader").style.setProperty("--done", count / 100);
+  if (count < 100) return setTimeout(loading, 16);
+  document.body.classList.add("ready");
+  loss.since = performance.now();
+  moved();
+  setTimeout(() => $("loader").remove(), 1600);
+})();
+
+// Cards lean towards the mouse. Touch screens and paused animation keep them flat.
+if (matchMedia("(hover: hover)").matches) {
   document.addEventListener("pointermove", (e) => {
-    const card = e.target.closest?.(".card");
+    const card = window.calm ? null : e.target.closest?.(".card");
     document.querySelectorAll(".card[style]").forEach((c) => { if (c !== card) c.removeAttribute("style"); });
     if (!card || e.target.closest("input, button, a, summary")) return;
     const box = card.getBoundingClientRect();
-    card.style.setProperty("--ry", ((e.clientX - box.left) / box.width - 0.5) * 5 + "deg");
+    card.style.setProperty("--ry", ((e.clientX - box.left) / box.width - 0.5) * 3 + "deg");
     card.style.setProperty("--rx", (0.5 - (e.clientY - box.top) / box.height) * 3 + "deg");
   });
 }

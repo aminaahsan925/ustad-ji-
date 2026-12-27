@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from app.data import repository as repo
 from app.agent import campaign, store, words
 from app.api import routes
 from app.config import settings
@@ -262,3 +263,15 @@ def test_generated_wording_is_checked():
     for bad in ("It added {{extra}}, or 25%. {{expected}}", "{{extra}} {{expected}} {{secret}}",
                 "This proves {{extra}} and {{expected}}.", "About half: {{extra}} {{expected}}", "It worked."):
         assert not words.usable(bad, facts, need), bad
+
+
+def test_lost_customers_are_really_lost_and_get_a_clue_from_their_own_sales(client):
+    people = client.get("/api/businesses/restaurant/lost").json()
+    assert len(people) == 8 and [p["spent"] for p in people] == sorted((p["spent"] for p in people), reverse=True)
+    sales = repo.sales("restaurant")
+    for p in people:
+        own = [s for s in sales if s["customer_id"] == p["customer"]]
+        assert len(own) >= 2 and max(s["day"] for s in own) == p["last_order"] and sum(s["amount"] for s in own) == p["spent"]
+        assert p["clue"].startswith("Clue: ")
+    assert client.get("/api/businesses/salon/lost").json() == []
+    assert client.get("/api/businesses/nothing/lost").status_code == 404

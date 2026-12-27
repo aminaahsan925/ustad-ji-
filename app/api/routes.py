@@ -17,6 +17,7 @@ from app.config import settings
 from app.data import importer, repository as repo
 from app.data.db import is_postgres, tx
 from app.domain.overview import Book, week_of
+from app.domain.segments import frozen
 
 router = APIRouter(prefix="/api")
 runner = Runner()
@@ -73,6 +74,15 @@ def get_business(business_id: str) -> dict:
     if found is None:
         raise HTTPException(404, "Business not found. Uploads are deleted after 7 days.")
     return _overview(found)
+
+
+@router.get("/businesses/{business_id}/lost")
+def lost_customers(business_id: str) -> list[dict]:
+    """The people behind the lost-customer leak. The page asks for them once the agent has found the leak."""
+    if repo.get_business(business_id) is None:
+        raise HTTPException(404, "Business not found. Uploads are deleted after 7 days.")
+    book = Book(repo.sales(business_id), repo.weather(business_id), repo.limits(business_id))
+    return frozen(book, book.customers())
 
 
 @router.post("/businesses", status_code=201)

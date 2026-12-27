@@ -124,7 +124,7 @@ app/domain/   pure Python: sales overview, leaks, offer maths, Margin Guardian, 
 app/data/     database, sample businesses, file import
 app/agent/    tools, planners, runner, wording checks, run history, live offer
 app/api/      endpoints
-static/       the page. stage.js draws the 3D world, app.js tells it what is happening
+static/       the page. stage.js draws the 3D world (flat.js where 3D is not available), app.js tells it what is happening
 ```
 
 - **Gemini** chooses the next tool, picks its inputs, reads the owner's refusal and writes explanations.
@@ -209,5 +209,5 @@ One row per sale, at least 4 weeks, up to 20,000 rows and 2 MB. Uploads are dele
 
 ## Credits
 
-- Open source: FastAPI, Uvicorn, Google Gen AI SDK, Psycopg, pytest, HTTPX. Three.js. Fonts: Bricolage Grotesque and Gulzar.
+- Open source: FastAPI, Uvicorn, Google Gen AI SDK, Psycopg, pytest, HTTPX. Three.js. GSAP with ScrollTrigger (GreenSock standard licence). Fonts: Bricolage Grotesque, JetBrains Mono and Gulzar.
 - The first version of this code was written with help from Claude (Anthropic), during the event.
