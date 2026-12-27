@@ -12,6 +12,7 @@ TOPICS = [  # the first match wins
     ("competitor", r"competitor|rival|other shop|next door|muqabl"),
     ("forecast", r"how much.*(will|earn)|will .*(work|return|come back)|guarantee|predict|forecast"),
     ("proof", r"\b(sure|proof|prove|certain|confident)"),
+    ("lessons", r"learn|lesson|before|tried|remember"),
     ("held_back", r"held|hold back|no offer|why not everyone|compare"),
     ("easy_fix", r"easy|old offer|same offer|bring back|everyone|keep the"),
     ("target", r"\bwho\b|which customer|target|segment|group"),
@@ -36,6 +37,8 @@ def answer(question: str, results: dict, plan: dict | None) -> dict:
         text = ("No. These are the best-supported explanations in this sales file. "
                 + (f"The trial result is {'a clear' if measured['signal'] == 'clear' else 'only an early'} sign."
                    if measured else "That is why I test the offer on some customers first."))
+    elif topic == "lessons" and get("recall_lessons"):
+        text = " ".join(x["text"] for x in results["recall_lessons"]["lessons"])
     elif topic == "held_back" and plan:
         text = (f"{plan['held_back']} similar customers get no offer for now. Without them, I could not tell who would "
                 "have come anyway.")

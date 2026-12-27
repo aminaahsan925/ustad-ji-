@@ -8,7 +8,7 @@ from functools import cached_property
 from typing import Callable
 
 from app.data import repository as repo
-from app.domain import economics, guardian, leaks, segments, trial
+from app.domain import economics, guardian, leaks, playbook, segments, trial
 from app.domain.overview import Book
 
 LEAK_NAMES = {"lost_customers": "Customers who stopped coming", "discounts": "A discount that loses money",
@@ -26,8 +26,10 @@ class Context:
     status: str                 # INVESTIGATING, PLANNING or MEASURING
     phase: int = 0              # goes up each time the agent starts a new piece of work
     trial_people: list = field(default_factory=list)  # who bought what in the latest trial round
-    results: dict = field(default_factory=dict)       # latest result of each tool in this run
+    results: dict = field(default_factory=dict)       # latest result of each tool, including facts carried over
     this_phase: dict = field(default_factory=dict)    # latest result of each tool in this phase
+    cycle: int = 1                                    # which leak this is in the journey
+    lessons: list = field(default_factory=list)       # what earlier offers in the journey taught the agent
 
     @cached_property
     def book(self) -> Book:
@@ -45,7 +47,7 @@ class Context:
     def target(self) -> dict:
         """The chosen leak, its customers and how they are split for the trial."""
         leak = self.leaks[self.results["rank_leaks"]["chosen"]]
-        people = trial.assign(self.business_id, trial.split_parts(leak["id"], leak["customers"], self.book.customers())) \
+        people = trial.assign(self.business_id if self.cycle == 1 else f"{self.business_id}-{self.cycle}", trial.split_parts(leak["id"], leak["customers"], self.book.customers())) \
             if leak["customers"] else []
         held = sum(p["held_back"] for p in people)
         return {"leak": leak, "people": people, "held_back": held, "offered": len(people) - held,
@@ -83,11 +85,16 @@ def check_quiet_days(ctx: Context, args: dict) -> dict:
     return _public(ctx.leaks["quiet_day"])
 
 
+def recall_lessons(ctx: Context, args: dict) -> dict:
+    return {"lessons": [{k: x[k] for k in ("cycle", "leak", "approach", "decision", "extra_profit", "text")}
+                        for x in ctx.lessons]}
+
+
 def rank_leaks(ctx: Context, args: dict) -> dict:
-    choice = leaks.choose(list(ctx.leaks.values()), ctx.results["check_weather"], ctx.book.sales_after)
+    choice = playbook.choose(list(ctx.leaks.values()), ctx.results["check_weather"], ctx.book.sales_after, ctx.lessons)
     ranked = sorted(ctx.leaks.values(), key=lambda x: -(x["size"] or 0))
     if choice["chosen"] and len(ctx.leaks[choice["chosen"]]["customers"]) < trial.SMALLEST_GROUP:
-        choice = {"chosen": None, "why": "too_few"}
+        choice = {"chosen": None, "why": "too_few", "approach": None}
     return choice | {"leaks": [{"id": x["id"], "name": LEAK_NAMES[x["id"]], "size": x["size"]} for x in ranked]}
 
 
@@ -154,10 +161,12 @@ def check_offer(ctx: Context, args: dict) -> dict:
     discount, gift, target = args.get("discount_pct"), args.get("gift"), ctx.target
     if isinstance(discount, float) and discount.is_integer():
         discount = int(discount)
-    if type(discount) is not int or not 1 <= discount <= 60:
-        raise ToolError("discount_pct must be a whole number from 1 to 60")
     if type(gift) is not bool:
         raise ToolError("gift must be true or false")
+    if ctx.results["rank_leaks"]["approach"] == "gift" and (discount != 0 or not gift):
+        raise ToolError("a discount already failed here, so discount_pct must be 0 and gift must be true")
+    if type(discount) is not int or not 0 <= discount <= 60 or (discount == 0 and not gift):
+        raise ToolError("discount_pct must be a whole number from 1 to 60, or 0 with a gift")
     if gift and not ctx.limits.get("gift_allowed", True):
         raise ToolError("the owner does not allow a gift, so gift must be false")
     return _checked(ctx, economics.draft(
@@ -205,7 +214,9 @@ TOOLS = {
     "check_quiet_days": Tool(check_quiet_days, "Compare the days of the week",
                              "Finds a day that sells far less than a typical day.",
                              "One weak day can hide inside a good week."),
-    "rank_leaks": Tool(rank_leaks, "Rank the leaks", "Sizes all leaks in rupees and picks the biggest worth fixing.",
+    "recall_lessons": Tool(recall_lessons, "Remember what I learned", "What earlier offers in this journey taught me.",
+                           "Never repeat an idea that already failed here."),
+    "rank_leaks": Tool(rank_leaks, "Rank the leaks", "Sizes all leaks in rupees, then picks the biggest one still open and how to try it.",
                        "Fix the biggest leak first.",
                        ("read_sales", "check_weather", "check_lost_customers", "check_discounts", "check_quiet_days")),
     "get_segments": Tool(get_segments, "Group the customers", "Three customer groups with sizes and spending.",
@@ -219,7 +230,7 @@ TOOLS = {
                         "Drafts an offer for the leak and runs every hard limit on it.",
                         "Draft the offer and test it against every limit.",
                         ("get_segments", "test_easy_fix", "compare_targets"),
-                        {"discount_pct": {"type": "integer", "description": "Whole number, 1 to 60"},
+                        {"discount_pct": {"type": "integer", "description": "Whole number, 1 to 60, or 0 for a gift only"},
                          "gift": {"type": "boolean", "description": "Add the business's free gift"}}),
     "repair_offer": Tool(repair_offer, "Repair the blocked offer",
                          "Finds the smallest change that makes the blocked offer pass.",
@@ -231,7 +242,7 @@ TOOLS = {
                         "Stop paying for anything that does not earn.", ("measure_results",)),
 }
 PHASES = {
-    "INVESTIGATING": ("read_sales", "check_weather", "check_lost_customers", "check_discounts", "check_quiet_days",
+    "INVESTIGATING": ("recall_lessons", "read_sales", "check_weather", "check_lost_customers", "check_discounts", "check_quiet_days",
                       "rank_leaks"),
     "PLANNING": ("get_segments", "test_easy_fix", "compare_targets", "check_offer"),
     "MEASURING": ("measure_results", "judge_offer"),
@@ -243,6 +254,12 @@ def allowed(ctx: Context) -> list[str]:
     if ctx.status == "PLANNING" and "check_offer" in ctx.this_phase:
         blocked = not ctx.this_phase["check_offer"]["review"]["passed"]
         return ["repair_offer"] if blocked and "repair_offer" not in ctx.this_phase else []
+    if ctx.status == "INVESTIGATING":
+        # Later in a journey, facts are carried over unless new sales have arrived.
+        wanted = [t for t in PHASES[ctx.status] if t not in ctx.this_phase and (t == "rank_leaks" or t not in ctx.results)
+                  and (t != "recall_lessons" or ctx.lessons)]
+        ready = all(n in ctx.results for n in TOOLS["rank_leaks"].needs) and wanted == ["rank_leaks"]
+        return wanted if ready else [t for t in wanted if t != "rank_leaks"]
     # After a refusal, facts already collected are kept and only the offer is redone.
     known = ctx.results if ctx.status == "PLANNING" else ctx.this_phase
     wanted = [t for t in PHASES[ctx.status] if t not in known or t == "check_offer"]

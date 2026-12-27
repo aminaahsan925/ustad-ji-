@@ -1,6 +1,6 @@
 # Izafa
 
-**Attach it to any business. It finds the biggest leak in the sales, fixes it, then puts its own fix on trial.**
+**Attach it to any business. It finds the biggest leak in the sales, tests a fix, learns from the result and moves to the next leak.**
 
 GDG Peshawar BuildSprint 2026, Category 2: Merchant Growth. By Amina Abru.
 
@@ -14,13 +14,26 @@ GDG Peshawar BuildSprint 2026, Category 2: Merchant Growth. By Amina Abru.
 4. **Listens again.** The owner can refuse in English or Roman Urdu: "15% se zyada nahi, budget 40 hazar".
 5. **Runs a fair trial.** After approval, one customer in three is held back and gets no offer.
 6. **Judges itself.** It compares both groups to find the real extra profit, then keeps, narrows or stops its own offer. It can only shrink an approved offer, never grow it.
+7. **Remembers and continues.** It keeps every lesson, moves to the next leak, and tries a different approach where the first one failed.
 
-The same code reaches four different endings:
+### A whole journey: the bakery
+
+| Stop | What it tried | Real extra profit |
+|---|---|---|
+| 1 | 20% off for customers who stopped coming | Rs 2,123 |
+| 2 | 20% off on quiet Mondays | -Rs 5,710, stopped |
+| 3 | A free coffee on Mondays, because the discount failed | Rs 4,337 |
+| 4 | 20% off in place of a 45% sale that earned almost nothing | Rs 24,368 |
+| | **Total, failure included** | **Rs 25,118** |
+
+These weeks are simulated. An uploaded business can be judged on its own real sales instead.
+
+The first offer ends differently in the other four businesses:
 
 | Business | Leak | How it ends |
 |---|---|---|
 | Restaurant | 214 customers stopped coming. Rain explains only 2.1% of the drop | The offer works for some, so it is narrowed |
-| Salon | Tuesdays sell Rs 18,000, a typical day Rs 45,000 | People only moved their visit to Tuesday. The offer is stopped |
+| Salon | Tuesdays sell Rs 18,000, a typical day Rs 45,000 | People only moved their visit to Tuesday. The offer is stopped, and a gift is tried next |
 | Clothing shop | A 40% sale raised sales 12% but cut profit 60% | 20% off earns more, so it is kept |
 | Tea house | None worth fixing. Rain explains 93.7% of the drop | "Keep your money" |
 
@@ -103,7 +116,7 @@ Each server opens up to 5 connections (`DB_POOL_SIZE`), so 10 servers need up to
 ## How it works
 
 ```
-app/domain/   pure Python: sales overview, leaks, offer maths, Margin Guardian, trial, refusals, simulator
+app/domain/   pure Python: sales overview, leaks, offer maths, Margin Guardian, trial, refusals, playbook, simulator
 app/data/     database, sample businesses, file import
 app/agent/    tools, planners, runner, wording checks, run history, live offer
 app/api/      endpoints
@@ -113,6 +126,7 @@ static/       the page
 - **Gemini** chooses the next tool, picks its inputs, reads the owner's refusal and writes explanations.
 - **Python** does all the maths. Gemini's text is rejected if it contains its own numbers.
 - **The server** decides which tools are allowed, and checks every limit again at approval.
+- **The playbook** lists the approaches for each leak. A failed one is never repeated in the same journey.
 - **The simulator** plays the customers, because mock customers cannot visit. Its chances are hidden from the agent, which only sees who bought.
 
 ### Formulas
@@ -140,13 +154,16 @@ real extra profit          = profit from people offered - expected without the o
 | GET | `/api/health` | |
 | GET | `/api/businesses` and `/api/businesses/{id}` | |
 | POST | `/api/businesses` | Business details plus `csv`, see below |
+| POST | `/api/businesses/{id}/sales` | `{"csv": "date,customer,..."}` |
 | GET | `/api/example.csv` | |
 | POST | `/api/runs` | `{"business_id": "restaurant", "suspect": "weather"}` |
 | GET | `/api/runs/{id}` | |
 | GET | `/api/runs/{id}/stream?after=0` | |
 | POST | `/api/runs/{id}/refuse` | `{"text": "15% se zyada nahi, budget 40 hazar"}` |
 | POST | `/api/runs/{id}/approve` | `{"plan_version": 3}` |
-| POST | `/api/runs/{id}/next` | Simulates two weeks |
+| POST | `/api/runs/{id}/next` | Judges on newer real sales, or simulates two weeks |
+| POST | `/api/runs/{id}/continue` | Moves to the next leak |
+| GET | `/api/runs/{id}/offer-list.csv` | |
 | POST | `/api/runs/{id}/ask` | `{"question": "Was it the rain?"}` |
 | GET | `/api/runs/{id}/campaign` | |
 | POST | `/api/runs/{id}/redeem` | `{"code": "2AKG92", "bill": 1500}` |
@@ -163,15 +180,23 @@ One row per sale, at least 4 weeks, up to 20,000 rows and 2 MB. Uploads are dele
 | Column | Values |
 |---|---|
 | date | `2026-11-21` |
-| customer | Any code. It is replaced by a number and never stored |
+| customer | A code. Phone numbers and email addresses are refused |
 | amount | Rupees paid |
 | offer (optional) | Name of the offer used |
 | discount (optional) | Percentage, such as `40` |
 | weather (optional) | `rain` or `dry` |
 
+### Judging an offer on real sales
+
+1. Approve the offer, then download the offer list. It says who gets the offer and who must not.
+2. Give the offer to those customers yourself. The app never contacts anyone.
+3. After at least a week, add your new sales file. It must start after the last day already stored.
+4. The agent compares both groups using those sales.
+
 ## Limits
 
-- The two weeks after approval are simulated. With a real business, they would come from real sales.
+- For the sample businesses, the weeks after approval are simulated, and the page says so.
+- It knows three kinds of leak and three kinds of offer. It cannot fix problems with staff, quality or stock.
 - It does not promise higher sales. It tests an offer and shows what really changed.
 - Small groups give an early sign, not proof, and the page says so.
 - It sees sales and customers only, not competitors, staff, rent or suppliers.

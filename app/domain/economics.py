@@ -52,7 +52,8 @@ def max_cost(plan: Plan, limits: dict) -> int:
 
 
 def is_real_discount(plan: Plan) -> bool:
-    """The cap must leave at least half of the promised discount, or the promise is misleading."""
+    """The cap must leave at least half of the promised discount, or the promise is misleading.
+    An offer with only a gift promises no discount."""
     return plan.discount_cap * 200 >= plan.min_bill * plan.discount_pct
 
 
@@ -68,7 +69,8 @@ def cap_for_budget(customers: int, gift: bool, limits: dict) -> int:
 
 def draft(action: str, customers: int, held_back: int, discount_pct: int, gift: bool, typical_bill: int,
           limits: dict, day: int | None = None) -> Plan:
-    return Plan(action, customers, held_back, discount_pct, cap_for_budget(customers, gift, limits),
+    cap = cap_for_budget(customers, gift, limits) if discount_pct else 0
+    return Plan(action, customers, held_back, discount_pct, cap,
                 standard_min_bill(typical_bill), gift, day)
 
 
@@ -80,7 +82,7 @@ def repair(plan: Plan, typical_bill: int, limits: dict) -> Plan:
     for gift in ((True, False) if plan.gift else (False,)):
         for pct in ((plan.discount_pct,) if gift else range(plan.discount_pct, 0, -1)):
             option = replace(plan, gift=gift, discount_pct=pct,
-                             discount_cap=cap_for_budget(plan.customers, gift, limits))
+                             discount_cap=cap_for_budget(plan.customers, gift, limits) if pct else 0)
             for bill in range(start, max(start, typical_bill) + 1, 100):
                 found = replace(option, min_bill=bill)
                 if margin_at(found, bill, limits) >= limits["min_margin_pct"] and is_real_discount(found):

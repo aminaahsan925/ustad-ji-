@@ -28,9 +28,9 @@ def split_parts(leak_id: str, customers: list[str], people: dict[str, dict]) -> 
     return {c: "frequent" if v > middle else "occasional" for c, v in visits.items()}
 
 
-def assign(business_id: str, parts: dict[str, str]) -> list[dict]:
-    """Holds back one in three people at random within each part. The same every time for the same business."""
-    rng = random.Random(f"assign-{business_id}")
+def assign(seed: str, parts: dict[str, str]) -> list[dict]:
+    """Holds back one in three people at random within each part. The same every time for the same seed."""
+    rng = random.Random(f"assign-{seed}")
     out = []
     for part in sorted(set(parts.values())):
         group = sorted(c for c, p in parts.items() if p == part)

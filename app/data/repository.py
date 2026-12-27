@@ -14,11 +14,11 @@ def _rows(sql: str, *args) -> list[dict]:
 
 
 def samples() -> list[dict]:
-    return _rows("SELECT business_id, title, is_sample FROM businesses WHERE is_sample = 1 ORDER BY position")
+    return _rows("SELECT business_id, title, is_sample, data_version FROM businesses WHERE is_sample = 1 ORDER BY position")
 
 
 def get_business(business_id: str) -> dict | None:
-    rows = _rows("SELECT business_id, title, is_sample FROM businesses WHERE business_id = ?", business_id)
+    rows = _rows("SELECT business_id, title, is_sample, data_version FROM businesses WHERE business_id = ?", business_id)
     return rows[0] if rows else None
 
 
@@ -45,11 +45,32 @@ def weather(business_id: str) -> dict[str, bool | None]:
 def save_business(db: Database, business_id: str, title: str, position: int, limits: dict, rows: list[tuple],
                   weather: dict) -> None:
     """`rows` are (day, customer, amount paid, offer name or None, discount). Position 0 means uploaded."""
-    db.run("INSERT INTO businesses VALUES (?,?,?,?,?)", business_id, title, int(position > 0), position, time.time())
+    db.run("INSERT INTO businesses (business_id, title, is_sample, position, created_at) VALUES (?,?,?,?,?)", business_id, title, int(position > 0), position, time.time())
     db.run("INSERT INTO limits VALUES (?,?,?,?,?,?,?)", business_id, limits["budget"], limits["max_discount_pct"],
            limits["min_margin_pct"], limits["cost_pct"], limits["gift_name"], limits["gift_cost"])
+    _add_sales(db, business_id, rows, weather, 1)
+
+
+def _add_sales(db: Database, business_id: str, rows: list[tuple], weather: dict, first_id: int) -> None:
     db.many("INSERT INTO sales VALUES (?,?,?,?,?,?,?)", [
         (business_id, n, str(day), customer, amount, offer, discount)
-        for n, (day, customer, amount, offer, discount) in enumerate(rows, 1)])
+        for n, (day, customer, amount, offer, discount) in enumerate(rows, first_id)])
     db.many("INSERT INTO days VALUES (?,?,?)", [
         (business_id, str(day), None if rain is None else int(rain)) for day, rain in weather.items()])
+
+
+def last_day(db: Database, business_id: str) -> str:
+    return db.one("SELECT MAX(day) AS day FROM sales WHERE business_id = ?", business_id)["day"]
+
+
+def append_sales(db: Database, business_id: str, rows: list[tuple], weather: dict) -> int:
+    """Adds newer sales and returns the new total number of rows."""
+    count = db.one("SELECT COUNT(*) AS n FROM sales WHERE business_id = ?", business_id)["n"]
+    _add_sales(db, business_id, rows, weather, count + 1)
+    db.run("UPDATE businesses SET data_version = data_version + 1 WHERE business_id = ?", business_id)
+    return count + len(rows)
+
+
+def sales_between(db: Database, business_id: str, after: str) -> list[dict]:
+    return db.all("SELECT day, customer_id, amount, offer, discount_pct FROM sales "
+                  "WHERE business_id = ? AND day > ? ORDER BY sale_id", business_id, after)

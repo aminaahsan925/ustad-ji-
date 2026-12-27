@@ -12,7 +12,8 @@ from app.config import settings
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS businesses (
     business_id TEXT PRIMARY KEY, title TEXT NOT NULL, is_sample INTEGER NOT NULL,
-    position INTEGER NOT NULL, created_at DOUBLE PRECISION NOT NULL);
+    position INTEGER NOT NULL, created_at DOUBLE PRECISION NOT NULL,
+    data_version INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS limits (
     business_id TEXT PRIMARY KEY REFERENCES businesses (business_id) ON DELETE CASCADE,
     budget INTEGER NOT NULL, max_discount_pct INTEGER NOT NULL, min_margin_pct INTEGER NOT NULL,
@@ -26,12 +27,22 @@ CREATE TABLE IF NOT EXISTS days (
     business_id TEXT NOT NULL REFERENCES businesses (business_id) ON DELETE CASCADE,
     day TEXT NOT NULL, is_rain INTEGER, PRIMARY KEY (business_id, day));
 
+CREATE TABLE IF NOT EXISTS journeys (
+    journey_id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses (business_id) ON DELETE CASCADE,
+    created_at DOUBLE PRECISION NOT NULL);
+CREATE TABLE IF NOT EXISTS lessons (
+    journey_id TEXT NOT NULL REFERENCES journeys (journey_id) ON DELETE CASCADE, cycle INTEGER NOT NULL,
+    leak TEXT NOT NULL, approach TEXT NOT NULL, decision TEXT NOT NULL, extra_profit INTEGER NOT NULL,
+    spent INTEGER NOT NULL, rounds INTEGER NOT NULL, simulated INTEGER NOT NULL, text TEXT NOT NULL,
+    PRIMARY KEY (journey_id, cycle));
 CREATE TABLE IF NOT EXISTS runs (
-    run_id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses (business_id) ON DELETE CASCADE,
+    run_id TEXT PRIMARY KEY, journey_id TEXT NOT NULL REFERENCES journeys (journey_id) ON DELETE CASCADE,
+    cycle INTEGER NOT NULL, data_version INTEGER NOT NULL, carried TEXT NOT NULL, measured_to TEXT, business_id TEXT NOT NULL REFERENCES businesses (business_id) ON DELETE CASCADE,
     suspect TEXT NOT NULL, status TEXT NOT NULL, phase INTEGER NOT NULL DEFAULT 0,
     trial_round INTEGER NOT NULL DEFAULT 0, limits TEXT NOT NULL, engine TEXT NOT NULL,
     started_with TEXT NOT NULL, visitor TEXT NOT NULL, created_at DOUBLE PRECISION NOT NULL,
-    lease_owner TEXT, lease_until DOUBLE PRECISION NOT NULL DEFAULT 0);
+    lease_owner TEXT, lease_until DOUBLE PRECISION NOT NULL DEFAULT 0,
+    UNIQUE (journey_id, cycle));
 CREATE TABLE IF NOT EXISTS steps (
     run_id TEXT NOT NULL REFERENCES runs (run_id) ON DELETE CASCADE, idx INTEGER NOT NULL,
     phase INTEGER NOT NULL, tool TEXT NOT NULL, args TEXT NOT NULL, reason TEXT NOT NULL,

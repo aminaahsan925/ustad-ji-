@@ -1,11 +1,13 @@
 """Turns an uploaded sales file into a business the agent can analyse.
 
 One row per sale: date, customer, amount, offer, discount, weather.
-Customer names are never stored: each customer becomes a number.
+Customer codes are kept, so the owner can see who gets an offer and new sales can be matched to them.
+Anything that looks like a phone number or an email address is refused.
 """
 
 import csv
 import io
+import re
 import time
 import uuid
 from collections import defaultdict
@@ -20,6 +22,7 @@ REQUIRED = ("date", "customer", "amount")
 OPTIONAL = ("offer", "discount", "weather")
 WEATHER = {"rain": True, "dry": False, "": None, "unknown": None}
 MAX_PROBLEMS = 10
+CODE = re.compile(r"^[^\W_][\w .#/-]{0,39}$")  # starts with a letter or digit, so it is safe in a spreadsheet
 MAX_AMOUNT = 10_000_000
 
 
@@ -33,7 +36,11 @@ def _number(text: str) -> int:
     return round(float(text.replace(",", "").replace("%", "") or 0))
 
 
-def parse(text: str) -> tuple[list[tuple], dict]:
+def _is_private(code: str) -> bool:
+    return len(re.sub(r"\D", "", code)) >= 10 or "@" in code
+
+
+def parse(text: str, least_weeks: int = 4) -> tuple[list[tuple], dict]:
     reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
     header = [(h or "").strip().lower() for h in reader.fieldnames or []]
     missing = [c for c in REQUIRED if c not in header]
@@ -42,7 +49,7 @@ def parse(text: str) -> tuple[list[tuple], dict]:
                        f"It can also have {', '.join(OPTIONAL)}."])
     reader.fieldnames = header
 
-    rows, problems, seen_weather, people = [], [], defaultdict(set), {}
+    rows, problems, seen_weather = [], [], defaultdict(set)
     try:
         for line, raw in enumerate(reader, 2):
             if line > settings.max_csv_rows + 1:
@@ -73,6 +80,10 @@ def parse(text: str) -> tuple[list[tuple], dict]:
                 continue
             if not cell["customer"]:
                 problems.append(f"Row {line}: customer is empty")
+            elif _is_private(cell["customer"]):
+                problems.append(f"Row {line}: use a customer code, not a phone number or email address")
+            elif not CODE.match(cell["customer"]):
+                problems.append(f"Row {line}: customer codes can use letters, numbers, spaces and - . / # only")
             elif cell["weather"].lower() not in WEATHER:
                 problems.append(f"Row {line}: weather should be rain, dry or empty")
             else:
@@ -81,15 +92,16 @@ def parse(text: str) -> tuple[list[tuple], dict]:
                     offer = None
                 if discount and not offer:
                     offer = f"{discount}% offer"
-                person = people.setdefault(cell["customer"], f"C{len(people) + 1:05d}")
-                rows.append((day, person, amount, offer, discount if offer else 0))
+                rows.append((day, cell["customer"], amount, offer, discount if offer else 0))
                 seen_weather[day].add(WEATHER[cell["weather"].lower()])
     except csv.Error as error:
         raise BadFile([f"The file is not a valid CSV: {error}"]) from None
     if problems:
         raise BadFile(problems)
     weeks = {week_of(r[0]) for r in rows}
-    if len(weeks) < 4:
+    if not rows:
+        raise BadFile(["The file has no sales in it."])
+    if len(weeks) < least_weeks:
         raise BadFile([f"The file covers {len(weeks)} weeks. The agent needs at least 4 weeks of sales to compare."])
 
     weather = {day: True if True in seen else False if False in seen else None for day, seen in seen_weather.items()}
@@ -102,6 +114,17 @@ def save(db: Database, title: str, limits: dict, rows: list[tuple], weather: dic
     business_id = uuid.uuid4().hex
     repo.save_business(db, business_id, title, 0, limits, rows, weather)
     return business_id
+
+
+def append(db: Database, business_id: str, rows: list[tuple], weather: dict) -> dict:
+    """Adds a newer file. Days already stored are refused, so no sale can be counted twice."""
+    last = repo.last_day(db, business_id)
+    if str(rows[0][0]) <= last:
+        raise BadFile([f"This business already has sales up to {last}. The new file must start after that day."])
+    total = repo.append_sales(db, business_id, rows, weather)
+    if total > settings.max_sales_rows:
+        raise BadFile([f"A business can have at most {settings.max_sales_rows:,} sales."])
+    return {"added": len(rows), "from": str(rows[0][0]), "to": str(rows[-1][0])}
 
 
 def uploads_today(db: Database) -> int:

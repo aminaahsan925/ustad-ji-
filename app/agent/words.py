@@ -8,6 +8,7 @@ import re
 from datetime import date
 
 from app.domain.leaks import DAY_NAMES
+from app.domain.playbook import NAMES
 
 SUSPECTS = {
     "weather": "The weather", "competitor": "A competitor", "lost_customers": "Customers leaving",
@@ -57,6 +58,10 @@ def verdict(results: dict) -> tuple[str, str, dict[str, str]]:
     facts = {"sales_before": rs(sales["sales_before"]), "sales_now": rs(sales["sales_after"]),
              "sales_change": f"{abs(sales['sales_change_pct'])}%"}
     chosen = rank["chosen"]
+    if rank["why"] == "all_done":
+        return "Every big leak has been worked on.", (
+            "I have tried what I know on every leak that is large enough to matter. Add new sales when you have them, "
+            "and I will look again."), facts
     if chosen:
         facts["leak"] = rs(next(x["size"] for x in rank["leaks"] if x["id"] == chosen))
     if chosen == "lost_customers":
@@ -120,7 +125,13 @@ def offer(s: dict, old_offer: str | None) -> tuple[str, str, dict[str, str]]:
         "min_bill": rs(s["min_bill"]), "cap": rs(s["discount_cap"]), "margin": f"{s['margin_pct']}%",
         "max_cost": rs(s["max_cost"]),
     }
-    if s["action"] == "reprice":
+    if s["discount_pct"] == 0:
+        facts["gift"] = s["gift_name"]
+        day = f" on {DAY_NAMES[s['day']]}" if s["action"] == "fill_day" else ""
+        head = f"A {s['gift_name']}{day}, no discount"
+        text = f"Give {{{{people}}}} customers a code for a {{{{gift}}}}{day}, on bills of {{{{min_bill}}}} or more. " \
+               "A discount failed here, so this time the price stays the same."
+    elif s["action"] == "reprice":
         facts["old_offer"] = old_offer or "old offer"
         head = f"Replace the {facts['old_offer']} with {s['discount_pct']}% off"
         text = "Give {{people}} customers {{discount}} off instead of the {{old_offer}}, on bills of {{min_bill}} or more."
@@ -156,3 +167,15 @@ def result(measured: dict, decision: dict, action: str) -> tuple[str, str, dict[
     }[decision["decision"]]
     doubt = "" if measured["signal"] == "clear" else " The groups are small, so this is an early sign, not proof."
     return head, base + tail + doubt, facts
+
+
+def lesson(leak: str, approach: str, decision: str, extra: int, kept: list[str]) -> str:
+    """One line the agent keeps for the rest of the journey."""
+    place = {"lost_customers": "winning back lost customers", "discounts": "replacing the losing discount",
+             "quiet_day": "filling the quiet day"}[leak]
+    if decision == "OWNER":
+        return f"The owner stopped {NAMES[approach]} for {place}, so I will leave it alone."
+    if decision == "STOP":
+        return f"I tried {NAMES[approach]} for {place}. It lost {rs(-extra)} against doing nothing, so I will not repeat it."
+    who = f" It worked for: {' and '.join(kept).lower()}." if kept else ""
+    return f"I tried {NAMES[approach]} for {place}. It really added {rs(extra)}.{who}"

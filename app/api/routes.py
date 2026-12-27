@@ -57,6 +57,7 @@ def _overview(b: dict) -> dict:
         "sales_before": book.sales_before, "sales_now": book.sales_after,
         "change_pct": round(100 * (book.sales_after - book.sales_before) / book.sales_before, 1),
         "weeks": [{"start": str(w), "sales": total} for w, total in weeks.items()], "limits": book.limits,
+        "sales_to": str(book.sales[-1]["date"]),
     }
 
 
@@ -90,6 +91,25 @@ def add_business(body: schemas.NewBusiness) -> dict:
     return get_business(business_id)
 
 
+@router.post("/businesses/{business_id}/sales")
+def add_sales(business_id: str, body: schemas.NewSales) -> dict:
+    """Newer sales for an uploaded business. A live offer can then be judged on them instead of a simulation."""
+    if len(body.csv.encode()) > settings.max_csv_bytes:
+        raise HTTPException(413, "The file is larger than 2 MB.")
+    found = repo.get_business(business_id)
+    if found is None:
+        raise HTTPException(404, "Business not found. Uploads are deleted after 7 days.")
+    if found["is_sample"]:
+        raise HTTPException(409, "The mock businesses cannot be changed. Upload your own file first.")
+    try:
+        rows, weather = importer.parse(body.csv, least_weeks=1)
+        with tx() as db:
+            db.one("SELECT business_id FROM businesses WHERE business_id = ?" + db.for_update, business_id)
+            return importer.append(db, business_id, rows, weather)
+    except importer.BadFile as error:
+        raise HTTPException(422, {"message": "The file needs fixing", "problems": error.problems}) from None
+
+
 @router.get("/example.csv", response_class=PlainTextResponse)
 def example_file() -> PlainTextResponse:
     return PlainTextResponse(importer.export_csv("clothing"), media_type="text/csv",
@@ -110,10 +130,25 @@ def get_run(run_id: str) -> dict:
     run = _run_or_404(run_id)
     with tx(write=False) as db:
         events = store.events_after(db, run_id, 0)
+        lessons = store.lessons(db, run["journey_id"])
         plans = [{"version": p["version"], "state": p["state"], "summary": p["summary"], "review": p["review"]}
                  for p in store.plans(db, run_id)]
-    public = {k: run[k] for k in ("run_id", "business_id", "suspect", "status", "trial_round", "limits", "engine")}
-    return public | {"plans": plans, "events": events}
+    public = {k: run[k] for k in ("run_id", "journey_id", "cycle", "business_id", "suspect", "status", "trial_round", "limits", "engine")}
+    return public | {"plans": plans, "events": events, "journey": _journey(lessons)}
+
+
+def _journey(lessons: list[dict]) -> dict:
+    """What the whole journey has really added so far. Failed offers count against it."""
+    return {"extra_profit": sum(x["extra_profit"] for x in lessons), "spent": sum(x["spent"] for x in lessons),
+            "weeks": sum(x["rounds"] for x in lessons) * 2, "simulated": any(x["simulated"] for x in lessons),
+            "stops": [{k: x[k] for k in ("cycle", "leak", "approach", "decision", "extra_profit", "text")} for x in lessons]}
+
+
+@router.post("/runs/{run_id}/continue", status_code=201)
+def keep_going(run_id: str, request: Request) -> dict:
+    """Moves on to the next leak, or tries the same one a different way, using what earlier offers taught."""
+    _run_or_404(run_id)
+    return get_run(runner.keep_going(run_id, _visitor(request)))
 
 
 @router.get("/runs/{run_id}/stream")
@@ -187,7 +222,8 @@ def approve(run_id: str, body: schemas.Approve) -> dict:
 def ask(run_id: str, body: schemas.Ask) -> dict:
     _run_or_404(run_id)
     with tx(write=False) as db:
-        results = {s["tool"]: s["result"] for s in store.steps(db, run_id) if s["result"] is not None}
+        run = store.get_run(db, run_id)
+        results = run["carried"] | {s["tool"]: s["result"] for s in store.steps(db, run_id) if s["result"] is not None}
         plans = store.plans(db, run_id)
     current = next((p["summary"] for p in reversed(plans) if p["state"] in ("proposed", "approved")), None)
     return answer(body.question, results, current)
@@ -197,7 +233,7 @@ def ask(run_id: str, body: schemas.Ask) -> dict:
 
 @router.post("/runs/{run_id}/next")
 def next_two_weeks(run_id: str) -> dict:
-    """Simulates two weeks. Open the stream again to watch the agent judge its own offer."""
+    """Judges the offer on newer real sales, or simulates two weeks if there are none. Open the stream again to watch the agent judge its own offer."""
     _run_or_404(run_id)
     return campaign.two_weeks_pass(run_id)
 
@@ -213,6 +249,13 @@ def redeem(run_id: str, body: schemas.Redeem) -> dict:
     """The cashier's check. A code works once, on a bill that is large enough and on the right day."""
     _run_or_404(run_id)
     return campaign.redeem(run_id, body.code, body.bill)
+
+
+@router.get("/runs/{run_id}/offer-list.csv", response_class=PlainTextResponse)
+def offer_list(run_id: str) -> PlainTextResponse:
+    _run_or_404(run_id)
+    return PlainTextResponse(campaign.offer_list(run_id), media_type="text/csv",
+                             headers={"Content-Disposition": 'attachment; filename="offer_list.csv"'})
 
 
 @router.post("/runs/{run_id}/stop")

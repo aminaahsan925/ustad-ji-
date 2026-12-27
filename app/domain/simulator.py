@@ -12,6 +12,9 @@ CHANCES = {
 }
 # On a quiet day the offer mostly moves visits from other days: (held back, uses the code, buys as normal)
 QUIET = {"frequent": (.60, .20, .41), "occasional": (.45, .19, .27)}
+# A small gift moves fewer people, but the few it brings are mostly extra visits
+GIFT_CHANCES = {"recent": (.12, .24), "long_gone": (.05, .06)}
+GIFT_QUIET = {"frequent": (.60, .13, .52), "occasional": (.45, .13, .39)}
 
 
 def _pick(group: list[dict], share: float, rng: random.Random) -> list[dict]:
@@ -26,14 +29,16 @@ def two_weeks(seed: str, action: str, people: list[dict], typical_bill: int, pla
     def bill(lowest: int = 0) -> int:
         return max(lowest, round(typical_bill * rng.uniform(.85, 1.3) / 10) * 10)
 
+    gift_only = plan["discount_pct"] == 0
     out = []
     for part in sorted({p["part"] for p in people}):
         got = sorted((p for p in people if p["part"] == part and not p["held_back"]), key=lambda p: p["customer_id"])
         held = sorted((p for p in people if p["part"] == part and p["held_back"]), key=lambda p: p["customer_id"])
         if action == "fill_day":
-            held_share, code_share, normal_share = QUIET[part]
+            held_share, code_share, normal_share = (GIFT_QUIET if gift_only else QUIET)[part]
         else:
-            (held_share, code_share), normal_share = CHANCES[action][part], 0
+            table = GIFT_CHANCES if gift_only else CHANCES[action]
+            (held_share, code_share), normal_share = table[part], 0
         for p in _pick(held, held_share, rng):
             b = bill()
             out.append({"customer_id": p["customer_id"], "bill": b, "discount": b * old_discount_pct // 100, "gift": 0,

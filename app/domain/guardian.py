@@ -9,13 +9,13 @@ def review(plan: Plan, limits: dict, fingerprint: str | None = None) -> dict:
     shown = int(margin * 10) / 10 if margin < floor else round(float(margin), 1)
     checks = [
         ("discount", f"Discount is at most {limits['max_discount_pct']}%",
-         0 < plan.discount_pct <= limits["max_discount_pct"], f"{plan.discount_pct}%"),
+         0 <= plan.discount_pct <= limits["max_discount_pct"] and (plan.discount_pct > 0 or plan.gift), f"{plan.discount_pct}%"),
         ("margin", f"Margin after goods is at least {floor}%", margin >= floor,
          f"{shown}% on a Rs {plan.min_bill:,} bill"),
         ("budget", f"The most it can cost is Rs {limits['budget']:,}",
          0 < cost <= limits["budget"], f"Rs {cost:,}"),
-        ("honest", "The cap leaves customers a real discount", is_real_discount(plan) and plan.discount_cap > 0,
-         f"stops at Rs {plan.discount_cap:,}"),
+        ("honest", "The cap leaves customers a real discount", is_real_discount(plan) and (plan.discount_cap > 0 or plan.discount_pct == 0),
+         f"stops at Rs {plan.discount_cap:,}" if plan.discount_pct else "a gift, no discount"),
         ("compare", "Some customers are held back to compare", plan.customers > 0 and plan.held_back > 0,
          f"{plan.held_back} held back"),
         ("unchanged", "The offer has not changed since it was checked",

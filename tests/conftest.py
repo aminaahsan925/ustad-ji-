@@ -22,7 +22,7 @@ def storage(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "gemini_model", "")
     if POSTGRES:
         with db.tx() as connection:
-            connection.run("DROP TABLE IF EXISTS businesses, limits, sales, days, runs, steps, plans, events, trial, "
+            connection.run("DROP TABLE IF EXISTS businesses, limits, sales, days, journeys, lessons, runs, steps, plans, events, trial, "
                            "outcomes CASCADE")
     prepare()
     yield

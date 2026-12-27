@@ -134,6 +134,8 @@ async function play() {
 
 // What each tool found, in one line. The second value marks a problem.
 
+const offerName = (s) => s.discount_pct ? `${s.discount_pct}% off${s.gift ? " plus a " + s.gift_name : ""}` : `A ${s.gift_name}, no discount`;
+
 const FOUND = {
   read_sales: (r) => [`Sales ${rs(r.sales_before)} to ${rs(r.sales_after)}. Profit after goods ${rs(r.profit_before)} to ${rs(r.profit_after)}`],
   check_weather: (r) => ({
@@ -144,12 +146,13 @@ const FOUND = {
   check_lost_customers: (r) => r.count ? [`${r.count} customers never came back. They spent ${rs(r.size)}`, true] : ["Nobody has quietly left"],
   check_discounts: (r) => r.size ? [`${r.offer}: ${r.discount_pct}% off leaves a ${r.margin_pct}% margin`, true] : ["No running discount breaks your margin"],
   check_quiet_days: (r) => r.size ? [`${r.day_name} sells ${rs(r.average)}. A typical day sells ${rs(r.typical)}`, true] : [r.note || "No day is unusually quiet"],
-  rank_leaks: (r) => [r.chosen ? "Biggest leak: " + r.leaks[0].name.toLowerCase() : "Nothing here that your money should fix"],
+  recall_lessons: (r) => [`${r.lessons.length} so far: ${r.lessons.filter((x) => x.decision === "KEEP").length} worked, ${r.lessons.filter((x) => x.decision !== "KEEP").length} did not`],
+  rank_leaks: (r) => [r.chosen ? `Next to fix: ${r.leaks.find((x) => x.id === r.chosen).name.toLowerCase()}. I will try ${r.approach === "gift" ? "a gift, not a discount" : "a discount that fits your limits"}` : "Nothing here that your money should fix"],
   get_segments: (r) => [r.segments.map((g) => `${g.customers} ${g.name.toLowerCase()}`).join(", ")],
   test_easy_fix: (r) => r.fits ? [`${r.idea}: fits your limits`] : [`${r.idea}? No: ${r.broken.join(", and ")}`, true],
   compare_targets: (r) => [r.options.map((o) => `${o.name}: ${o.customers} people, about ${rs(o.possible_cost)}`).join(". ") + ". Chosen: the first group"],
-  check_offer: (r) => [`${r.summary.discount_pct}% off${r.summary.gift ? " plus a " + r.summary.gift_name : ""}: ${r.review.passed ? "passed every check" : "blocked"}`, !r.review.passed],
-  repair_offer: (r) => [`${r.summary.discount_pct}% off, minimum bill ${rs(r.summary.min_bill)}: ${r.review.passed ? "passed every check" : "still blocked"}`, !r.review.passed],
+  check_offer: (r) => [`${offerName(r.summary)}: ${r.review.passed ? "passed every check" : "blocked"}`, !r.review.passed],
+  repair_offer: (r) => [`${offerName(r.summary)}, minimum bill ${rs(r.summary.min_bill)}: ${r.review.passed ? "passed every check" : "still blocked"}`, !r.review.passed],
   measure_results: (r) => [`${r.offered_bought} of ${r.offered} bought with the offer. ${r.held_bought} of ${r.held} bought without it`],
   judge_offer: (r) => [{ KEEP: "Keep it", NARROW: "Keep it only where it works", STOP: "Stop it" }[r.decision], r.decision === "STOP"],
 };
@@ -191,7 +194,7 @@ const SHOW = {
   },
   verdict(d) {
     const sized = d.leaks.filter((x) => x.size);
-    add(el("section", { className: "card verdict" }, text("h2", d.headline), text("p", d.guess.text), text("p", d.explanation),
+    add(el("section", { className: "card verdict" }, text("h2", d.headline), d.guess ? text("p", d.guess.text) : null, text("p", d.explanation),
       sized.length ? bars(sized.map((x) => ({ label: x.name, value: x.size }))) : null,
       sized.length ? text("p", "Leak size every 4 weeks. Not all of it can be won back.", "by") : null, writer(d.written_by)));
   },
@@ -236,18 +239,56 @@ const SHOW = {
     if (d.status === "RUNNING") liveControls();
   },
   report(d) {
-    const verdict = d.extra_profit > 0 ? `The offers really added ${rs(d.extra_profit)} in ${d.rounds * 2} weeks, after ${rs(d.spent)} in discounts and gifts.`
-      : `This offer lost ${rs(-d.extra_profit)}, so it was stopped after ${d.rounds * 2} weeks instead of running for months.`;
-    add(el("section", { className: "card" }, text("h2", "My report to you"), text("p", verdict),
-      d.next_leak ? text("p", `Next leak to fix: ${d.next_leak.name.toLowerCase()}, ${rs(d.next_leak.size)} every 4 weeks.`) : null,
-      text("p", "These two weeks were simulated. With a real business, they come from real sales.", "by")));
+    const next = d.next && (d.next.same_leak ? "The leak is still open. Next time I will try a gift, not a discount."
+      : `Next leak: ${d.next.name.toLowerCase()}, ${rs(d.next.size)} every 4 weeks.`);
+    const go = el("button", { type: "button", className: "primary", textContent: d.next ? (d.next.same_leak ? "Try it another way" : "Fix the next leak") : "Look for more leaks" });
+    go.onclick = () => keepGoing(go);
+    add(el("section", { className: "card" }, text("h2", "What I learned"), text("p", d.text), next ? text("p", next) : null,
+      d.simulated ? text("p", "The weeks were simulated. Upload your own business to judge offers on real sales.", "by") : null,
+      el("div", { className: "actions" }, go)));
   },
-  stopped(d) { clearControls(); add(el("div", { className: "owner" }, text("p", d.text))); },
+  stopped(d) {
+    clearControls();
+    const go = el("button", { type: "button", textContent: "Move to the next leak" });
+    go.onclick = () => keepGoing(go);
+    add(el("div", { className: "owner" }, text("p", d.text)));
+    add(el("div", { className: "actions" }, go));
+  },
   fallback(d) { add(text("p", d.text, "error")); },
 };
 const show = (type, data) => type === "finished" ? finished() : SHOW[type]?.(data);
 const finished = () => { $("working").hidden = true; $("ask").hidden = false; };
 const clearControls = () => document.querySelectorAll(".decide, .live").forEach((n) => n.remove());
+
+// The journey: every offer so far, including the ones that failed
+
+function drawJourney(journey) {
+  if (!journey.stops.length) return;
+  const total = journey.extra_profit;
+  add(el("section", { className: "card journey" }, text("h2", "The journey so far"),
+    el("ol", { className: "stops" }, ...journey.stops.map((s) => el("li", {},
+      text("b", (s.extra_profit > 0 ? "+" : "") + rs(s.extra_profit), s.extra_profit > 0 ? "good" : "bad"), text("span", s.text)))),
+    el("div", { className: "truth" }, text("span", "Real extra profit in total, failures included"), text("strong", rs(total), total > 0 ? "good" : "bad")),
+    journey.simulated ? text("p", "Includes simulated weeks.", "by") : null));
+}
+
+async function keepGoing(button) {
+  button.disabled = true;
+  try {
+    const run = await api(`/runs/${runId}/continue`, {});
+    const suspect = run.suspect;
+    reset();
+    lockSuspect(suspect);
+    runId = run.run_id;
+    history.replaceState(null, "", "#" + runId);
+    drawJourney(run.journey);
+    $("story").scrollIntoView({ block: "start" });
+    listen();
+  } catch (error) {
+    button.disabled = false;
+    showError(error.message);
+  }
+}
 
 async function decide(card, action, body) {
   const buttons = card.querySelectorAll("button");
@@ -271,8 +312,32 @@ function liveControls() {
   next.onclick = () => decide(box, "next", {});
   stop.onclick = () => decide(box, "stop", {});
   box.append(el("div", { className: "actions" }, next, stop));
+  if (!current.is_sample) box.append(realSales());
   add(box);
   api(`/runs/${runId}/campaign`).then((c) => { if (c.example_codes.length) box.append(till(c.example_codes)); }).catch(() => {});
+}
+
+// Uploaded businesses can be judged on their own newer sales
+
+function realSales() {
+  const file = el("input", { type: "file", accept: ".csv,text/csv", required: true });
+  file.setAttribute("aria-label", "New sales file");
+  const answer = el("p", { className: "answer", role: "status" });
+  const list = el("a", { href: `/api/runs/${runId}/offer-list.csv`, download: "offer_list.csv", textContent: "Download who gets the offer" });
+  const form = el("form", {}, el("p", {}, list), text("p", "Give the offer only to those customers. After at least a week, add your new sales file here."),
+    el("div", { className: "row" }, file, el("button", { textContent: "Judge on real sales" })), answer);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api(`/businesses/${current.business_id}/sales`, { csv: await file.files[0].text() });
+      await api(`/runs/${runId}/next`, {});
+      listen();
+    } catch (error) {
+      answer.textContent = (error.problems || [error.message]).join(" ");
+      answer.className = "answer bad";
+    }
+  };
+  return el("details", {}, text("summary", "Judge it on my real sales"), form);
 }
 
 function till(codes) {
@@ -353,6 +418,12 @@ function drawTabs() {
   }));
 }
 
+// On refresh, show the journey as it was when this run began
+function before(run) {
+  const stops = run.journey.stops.filter((s) => s.cycle < run.cycle);
+  return { stops, extra_profit: stops.reduce((sum, s) => sum + s.extra_profit, 0) };
+}
+
 async function load() {
   try {
     businesses = await api("/businesses");
@@ -377,6 +448,7 @@ async function load() {
       runId = saved;
       drawBusiness(businesses.find((b) => b.business_id === run.business_id));
       lockSuspect(run.suspect);
+      drawJourney(run.journey.stops.some((s) => s.cycle < run.cycle) ? { ...run.journey, ...before(run) } : { stops: [] });
       for (const e of run.events) { show(e.type, e.data); lastSeq = e.seq; }
       listen();
     }

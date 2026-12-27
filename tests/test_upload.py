@@ -14,7 +14,8 @@ def upload(client, text, **changes):
 
 
 @pytest.mark.parametrize("sample, chosen", [
-    ("restaurant", "lost_customers"), ("salon", "quiet_day"), ("clothing", "discounts"), ("tea", None)])
+    ("restaurant", "lost_customers"), ("salon", "quiet_day"), ("clothing", "discounts"), ("tea", None),
+    ("bakery", "lost_customers")])
 def test_an_uploaded_file_gets_the_same_verdict(agent, client, sample, chosen):
     limits = {k: v for k, v in repo.limits(sample).items()}
     response = upload(client, importer.export_csv(sample), **limits)
@@ -24,11 +25,16 @@ def test_an_uploaded_file_gets_the_same_verdict(agent, client, sample, chosen):
     assert bool(pick(events, "offer")) is bool(chosen)
 
 
-def test_uploads_are_private_and_names_are_not_stored(client):
-    text = importer.export_csv("salon").replace("C0001", "Gul Khan 0300-1234567")
-    business_id = upload(client, text).json()["business_id"]
+def test_uploads_are_private(client):
+    business_id = upload(client, importer.export_csv("salon")).json()["business_id"]
     assert business_id not in client.get("/api/businesses").text
-    assert not any("Gul" in s["customer_id"] for s in repo.sales(business_id))
+
+
+@pytest.mark.parametrize("code, reason", [
+    ("0300-1234567 ", "phone number"), ("gul@example.com", "phone number or email"), ("=cmd()", "customer codes")])
+def test_private_or_unsafe_customer_codes_are_refused(client, code, reason):
+    response = upload(client, importer.export_csv("salon").replace("C0001", code.strip()))
+    assert response.status_code == 422 and reason in response.json()["detail"]["problems"][0]
 
 
 @pytest.mark.parametrize("text, message", [
@@ -55,4 +61,4 @@ def test_old_uploads_are_deleted_but_samples_stay(client):
         db.run("UPDATE businesses SET created_at = 0")
         importer.delete_expired(db)
     assert client.get(f"/api/businesses/{business_id}").status_code == 404
-    assert len(client.get("/api/businesses").json()) == 4
+    assert len(client.get("/api/businesses").json()) == 5

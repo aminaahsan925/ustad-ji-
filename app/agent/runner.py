@@ -14,11 +14,11 @@ from contextlib import contextmanager
 
 from app.agent import campaign, store, words
 from app.agent.planners import GeminiPlanner, PlannerError, RulePlanner
-from app.agent.tools import TOOLS, Context, ToolError, allowed
+from app.agent.tools import LEAK_NAMES, PHASES, TOOLS, Context, ToolError, allowed
 from app.config import settings
 from app.data import repository as repo
 from app.data.db import tx
-from app.domain import guardian, refusal
+from app.domain import guardian, playbook, refusal
 from app.domain.economics import Plan
 
 log = logging.getLogger("izafa.runner")
@@ -58,14 +58,37 @@ class Runner:
         return self._gemini
 
     def start(self, business_id: str, suspect: str, visitor: str) -> str:
-        limits = repo.limits(business_id)
+        limits, business = repo.limits(business_id), repo.get_business(business_id)
         with tx() as db:
-            if store.runs_since(db, 3600, visitor=visitor) >= settings.runs_per_visitor_hour:
-                raise TooMany("Too many runs from this visitor. Please try again later.")
-            engine = "rules"
-            if self.gemini_on and store.runs_since(db, DAY, engine="gemini") < settings.gemini_runs_per_day:
-                engine = "gemini"
-            return store.create_run(db, business_id, suspect, limits, engine, visitor)
+            engine = self._engine(db, visitor)
+            return store.create_run(db, store.create_journey(db, business_id), 1, business, suspect, limits, engine,
+                                    visitor, {})
+
+    def keep_going(self, run_id: str, visitor: str) -> str:
+        """The next stop in the same journey. Lessons and the owner's limits come along, and so do the facts
+        unless new sales have arrived. Asking twice returns the same run."""
+        with tx() as db:
+            run = store.lock_run(db, run_id)
+            if following := store.next_run(db, run):
+                return following
+            if run["status"] not in ("DONE", "STOPPED"):
+                raise Conflict("Finish this offer first.")
+            business = db.one("SELECT business_id, data_version FROM businesses WHERE business_id = ?", run["business_id"])
+            carried = {}
+            if business["data_version"] == run["data_version"]:
+                known = run["carried"] | {s["tool"]: s["result"] for s in store.steps(db, run_id) if s["result"]}
+                carried = {t: known[t] for t in PHASES["INVESTIGATING"] if t in known
+                           and t not in ("recall_lessons", "rank_leaks")}
+            return store.create_run(db, run["journey_id"], run["cycle"] + 1, business, run["suspect"], run["limits"],
+                                    self._engine(db, visitor), visitor, carried)
+
+    def _engine(self, db, visitor: str) -> str:
+        """Checks the usage limits and decides who chooses the steps."""
+        if store.runs_since(db, 3600, visitor=visitor) >= settings.runs_per_visitor_hour:
+            raise TooMany("Too many runs from this visitor. Please try again later.")
+        if self.gemini_on and store.runs_since(db, DAY, engine="gemini") < settings.gemini_runs_per_day:
+            return "gemini"
+        return "rules"
 
     # The loop
 
@@ -83,10 +106,12 @@ class Runner:
             if run["status"] not in WORKING:
                 return
             people = campaign.trial_people(db, run)
+            lessons = store.lessons(db, run["journey_id"])
         done = [s for s in steps if s["result"] is not None]
         ctx = Context(run["business_id"], run["limits"], run["status"], run["phase"], people,
-                      {s["tool"]: s["result"] for s in done},
-                      {s["tool"]: s["result"] for s in done if s["phase"] == run["phase"]})
+                      run["carried"] | {s["tool"]: s["result"] for s in done},
+                      {s["tool"]: s["result"] for s in done if s["phase"] == run["phase"]},
+                      run["cycle"], lessons)
         if steps and steps[-1]["result"] is None:
             self._run_step(run, ctx, steps[-1])
         elif options := allowed(ctx):
@@ -170,7 +195,8 @@ class Runner:
             store.update_run(db, run["run_id"], status=status, phase=1)
             store.add_event(db, run["run_id"], "verdict", {
                 "headline": headline, "chosen": rank["chosen"], "why": rank["why"], "leaks": rank["leaks"],
-                "guess": words.owner_guess(run["suspect"], ctx.results), "sales": ctx.results["read_sales"],
+                "cycle": run["cycle"], "approach": rank["approach"],
+                "guess": words.owner_guess(run["suspect"], ctx.results) if run["cycle"] == 1 else None, "sales": ctx.results["read_sales"],
                 "weather": ctx.results["check_weather"], "status": status} | said)
 
     def _propose(self, run: dict, ctx: Context) -> None:
@@ -185,7 +211,8 @@ class Runner:
         s = latest["summary"]
         headline, template, facts = words.offer(s, ctx.target["leak"].get("offer"))
         said = self._explain(run, f"Explain this offer to the owner: {headline}. Say why some customers are held back.",
-                             template, facts, ("people", "min_bill", "max_cost", "held_back"))
+                             template, facts, ("people", "min_bill", "max_cost", "held_back")
+                             + (("gift",) if s["discount_pct"] == 0 else ()))
         with self._save(run) as db:
             store.set_plan_state(db, run["run_id"], latest["version"], "proposed")
             store.update_run(db, run["run_id"], status="AWAITING_APPROVAL")
@@ -202,20 +229,31 @@ class Runner:
                              ("bought", "expected", "extra") + (("dropped",) if decision["decision"] == "NARROW" else ()))
         again = decision["decision"] == "NARROW" and run["trial_round"] < LAST_ROUND
         status = "RUNNING" if again else "DONE"
+        rank = ctx.results["rank_leaks"]
         with self._save(run) as db:
+            passed = [e["data"] for e in store.events_after(db, run["run_id"], 0) if e["type"] == "time_passed"][-1]
             store.close_parts(db, run["run_id"], decision["drop"])
             store.update_run(db, run["run_id"], status=status)
             store.add_event(db, run["run_id"], "result", {
                 "round": run["trial_round"], "headline": headline, "measured": measured, "status": status,
-                "action": ctx.results["check_offer"]["plan"]["action"]} | decision | said)
+                "action": ctx.results["check_offer"]["plan"]["action"], "simulated": passed["simulated"]} | decision | said)
             if status == "DONE":
                 past = [e["data"] for e in store.events_after(db, run["run_id"], 0) if e["type"] == "result"]
-                store.add_event(db, run["run_id"], "report", {
-                    "rounds": len(past), "extra_profit": sum(p["measured"]["extra_profit"] for p in past),
-                    "spent": sum(p["measured"]["spent"] for p in past), "decision": decision["decision"],
-                    "signal": measured["signal"],
-                    "next_leak": next((x for x in ctx.results["rank_leaks"]["leaks"]
-                                       if x["size"] and x["id"] != ctx.results["rank_leaks"]["chosen"]), None)})
+                extra = sum(p["measured"]["extra_profit"] for p in past)
+                final = "KEEP" if extra > 0 else "STOP"
+                lesson = {
+                    "leak": rank["chosen"], "approach": rank["approach"], "decision": final, "extra_profit": extra,
+                    "spent": sum(p["measured"]["spent"] for p in past), "rounds": len(past),
+                    "simulated": any(p["simulated"] for p in past),
+                    "text": words.lesson(rank["chosen"], rank["approach"], final, extra, decision["keep_labels"])}
+                store.add_lesson(db, run, lesson)
+                coming = playbook.choose(list(ctx.leaks.values()), ctx.results["check_weather"], ctx.book.sales_after,
+                                         [*ctx.lessons, lesson])
+                store.add_event(db, run["run_id"], "report", lesson | {
+                    "signal": measured["signal"], "next": coming["chosen"] and {
+                        "name": LEAK_NAMES[coming["chosen"]], "same_leak": coming["chosen"] == rank["chosen"],
+                        "approach": coming["approach"],
+                        "size": next(x["size"] for x in rank["leaks"] if x["id"] == coming["chosen"])}})
 
     # The owner's decisions
 
@@ -243,6 +281,8 @@ class Runner:
             if run["phase"] > settings.max_refusals:
                 raise Conflict("This run has reached its limit of revisions. Start a new run.")
             current = next(p for p in reversed(store.plans(db, run_id)) if p["state"] == "proposed")
+            if current["plan"]["discount_pct"] == 0 and found.get("gift_allowed") is False:
+                raise Conflict("This offer is only the gift. If you do not want it, leave it unapproved.")
             limits = run["limits"] | found
             if guardian.review(Plan(**current["plan"]), limits)["passed"] and not (
                     current["plan"]["gift"] and limits.get("gift_allowed") is False):
@@ -265,7 +305,8 @@ class Runner:
             results = {s["tool"]: s["result"] for s in store.steps(db, run_id) if s["result"] is not None}
         if run["status"] != "AWAITING_APPROVAL":
             raise Conflict("There is no offer waiting for approval.")
-        people = Context(run["business_id"], run["limits"], run["status"], results=results).target["people"]
+        people = Context(run["business_id"], run["limits"], run["status"], results=results,
+                         cycle=run["cycle"]).target["people"]
         with tx() as db:
             run = store.lock_run(db, run_id)
             if run["status"] != "AWAITING_APPROVAL":
@@ -282,7 +323,7 @@ class Runner:
                 raise Conflict("The customer list has changed since this offer was checked. Start a new run.")
             store.add_trial(db, run_id, campaign.with_codes(people, plan.action))
             store.set_plan_state(db, run_id, version, "approved")
-            store.update_run(db, run_id, status="RUNNING")
+            store.update_run(db, run_id, status="RUNNING", measured_to=repo.last_day(db, run["business_id"]))
             data = {"status": "RUNNING", "plan_version": version, "offered": plan.customers, "held_back": plan.held_back,
                     "messages_sent": 0,
                     "text": f"{plan.customers} people get the offer and {plan.held_back} are held back to compare. "

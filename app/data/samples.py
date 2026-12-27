@@ -1,4 +1,4 @@
-"""Four mock businesses, built the same way every time, and the check that they have not drifted.
+"""Five mock businesses, built the same way every time, and the check that they have not drifted.
 
 Only this file knows what is hidden in each business. The agent has to find it in the sales.
 """
@@ -15,6 +15,8 @@ RAINY_SATURDAYS = {3, 5, 7, 8}  # rain becomes more common in the second half
 MONDAY = date(2026, 10, 26)
 
 BUSINESSES = {
+    "bakery": ("Bakery", dict(budget=60_000, max_discount_pct=20, min_margin_pct=30, cost_pct=50,
+                              gift_name="free coffee", gift_cost=40)),
     "restaurant": ("Restaurant", dict(budget=60_000, max_discount_pct=20, min_margin_pct=25, cost_pct=60,
                                       gift_name="free dessert", gift_cost=40)),
     "salon": ("Salon", dict(budget=60_000, max_discount_pct=25, min_margin_pct=30, cost_pct=50,
@@ -139,6 +141,28 @@ def _clothing() -> tuple[list, dict]:
     return rows, {}
 
 
+def _bakery() -> tuple[list, dict]:
+    """Three leaks at once: customers who left, a quiet Monday and a sale that earns almost nothing."""
+    rng = random.Random(f"{SEED}-bakery")
+    people = _people(620, rng)
+    gone, rest = people[:120], people[120:]
+    rows = []
+    for half in (0, 4):
+        days = {MONDAY + timedelta(weeks=half + w, days=d): 24 if d == 0 else 60 for w in range(4) for d in range(7)}
+        quota = {c: 3 for c in gone} if half == 0 else {}
+        quota |= _share_out(sum(days.values()) - sum(quota.values()), rest)
+        visits = _attend(quota, days, rng)
+        for day in days:
+            here = sorted(c for d, c in visits if d == day)
+            rng.shuffle(here)
+            on_sale = len(here) // 2 if half else 0
+            bills = _bills(on_sale, 440 * on_sale, rng) if on_sale else []
+            bills += _bills(len(here) - on_sale, 800 * (len(here) - on_sale), rng)
+            for i, (c, bill) in enumerate(zip(here, bills)):
+                rows.append((day, c, bill, *(("Half price week", 45) if i < on_sale else (None, 0))))
+    return rows, {}
+
+
 def _build(business_id: str) -> tuple[list, dict]:
     if business_id == "restaurant":
         return _weekend_business(
@@ -148,7 +172,7 @@ def _build(business_id: str) -> tuple[list, dict]:
         return _weekend_business(
             [420_000, 420_000, 315_000, 420_000, 312_000, 416_000, 312_000, 312_000],
             [180, 180, 135, 180, 134, 179, 134, 134], [240, 240, 180, 240, 178, 238, 178, 178], 10, 12, 312, 356)
-    return _salon() if business_id == "salon" else _clothing()
+    return {"salon": _salon, "clothing": _clothing, "bakery": _bakery}[business_id]()
 
 
 def add_missing(db: Database) -> None:
@@ -166,6 +190,7 @@ def check() -> None:
     from app.domain.overview import Book
 
     wanted = {  # sales before, sales after, then the size of each leak every 4 weeks
+        "bakery": (1_228_800, 952_320, 284_213, 70_656, 89_280),
         "restaurant": (1_652_000, 1_315_000, 397_782, 0, None),
         "salon": (1_020_000, 1_020_000, 0, 0, 108_000),
         "clothing": (1_680_000, 1_881_600, 0, 302_400, 0),

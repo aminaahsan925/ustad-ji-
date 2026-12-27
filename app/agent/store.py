@@ -11,7 +11,7 @@ import uuid
 from app.config import settings
 from app.data.db import Database
 
-JSON_FIELDS = ("limits", "args", "result", "plan", "summary", "review", "data")
+JSON_FIELDS = ("limits", "carried", "args", "result", "plan", "summary", "review", "data")
 
 
 class LostLease(RuntimeError):
@@ -28,12 +28,20 @@ def _all(db: Database, sql: str, *args) -> list[dict]:
 
 # Runs
 
-def create_run(db: Database, business_id: str, suspect: str, limits: dict, engine: str, visitor: str) -> str:
+def create_journey(db: Database, business_id: str) -> str:
+    journey_id = uuid.uuid4().hex
+    db.run("INSERT INTO journeys VALUES (?,?,?)", journey_id, business_id, time.time())
+    return journey_id
+
+
+def create_run(db: Database, journey_id: str, cycle: int, business: dict, suspect: str, limits: dict, engine: str,
+               visitor: str, carried: dict) -> str:
     run_id = uuid.uuid4().hex
     db.run(
-        "INSERT INTO runs (run_id, business_id, suspect, status, limits, engine, started_with, visitor, created_at)"
-        " VALUES (?,?,?,'INVESTIGATING',?,?,?,?,?)",
-        run_id, business_id, suspect, json.dumps(limits), engine, engine, visitor, time.time())
+        "INSERT INTO runs (run_id, journey_id, cycle, business_id, data_version, carried, suspect, status, limits, engine,"
+        " started_with, visitor, created_at)"
+        " VALUES (?,?,?,?,?,?,?,'INVESTIGATING',?,?,?,?,?)",
+        run_id, journey_id, cycle, business["business_id"], business["data_version"], json.dumps(carried), suspect, json.dumps(limits), engine, engine, visitor, time.time())
     return run_id
 
 
@@ -74,6 +82,24 @@ def runs_since(db: Database, seconds: int, *, visitor: str | None = None, engine
     if engine:
         sql, args = sql + " AND started_with = ?", [*args, engine]
     return db.one(sql, *args)["n"]
+
+
+def next_run(db: Database, run: dict) -> str | None:
+    row = db.one("SELECT run_id FROM runs WHERE journey_id = ? AND cycle = ?", run["journey_id"], run["cycle"] + 1)
+    return row["run_id"] if row else None
+
+
+# Lessons
+
+def lessons(db: Database, journey_id: str) -> list[dict]:
+    return db.all("SELECT * FROM lessons WHERE journey_id = ? ORDER BY cycle", journey_id)
+
+
+def add_lesson(db: Database, run: dict, lesson: dict) -> None:
+    db.run("INSERT INTO lessons (journey_id, cycle, leak, approach, decision, extra_profit, spent, rounds, simulated, text) "
+           "VALUES (?,?,?,?,?,?,?,?,?,?)", run["journey_id"], run["cycle"], lesson["leak"], lesson["approach"],
+           lesson["decision"], lesson["extra_profit"], lesson["spent"], lesson["rounds"], int(lesson["simulated"]),
+           lesson["text"])
 
 
 # Steps

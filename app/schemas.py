@@ -40,3 +40,7 @@ class NewBusiness(Body):
     gift_name: str = Field(min_length=2, max_length=40)
     gift_cost: int = Field(ge=0, le=100_000)
     csv: str = Field(min_length=10)
+
+
+class NewSales(Body):
+    csv: str = Field(min_length=10)

@@ -53,7 +53,26 @@ def story(business, leak, refusal=None, decision=None):
     return check
 
 
-checks = [("Restaurant: rain cleared, offer refused, repaired, tried and narrowed",
+def journey():
+    run = call("/runs", {"business_id": "bakery", "suspect": "weather"})["run_id"]
+    for _ in range(6):
+        call(f"/runs/{run}/stream")
+        state = call(f"/runs/{run}")
+        if state["status"] == "NO_ACTION":
+            break
+        call(f"/runs/{run}/approve", {"plan_version": last(state, "offer")["plan_version"]})
+        while call(f"/runs/{run}")["status"] == "RUNNING":
+            call(f"/runs/{run}/next", {})
+            call(f"/runs/{run}/stream")
+        run = call(f"/runs/{run}/continue", {})["run_id"]
+    stops = state["journey"]["stops"]
+    expect(any(s["decision"] == "STOP" for s in stops), "no failed offer in the journey")
+    expect(any(s["approach"] == "gift" for s in stops), "it never tried a second approach")
+    expect(state["journey"]["extra_profit"] > 0, "the journey did not add profit")
+    return state["engine"]
+
+
+checks = [("Bakery: the whole journey through three leaks", journey)] + [("Restaurant: rain cleared, offer refused, repaired, tried and narrowed",
            story("restaurant", "lost_customers", "15% se zyada nahi, budget 40 hazar", "NARROW"))] * 5 + [
     ("Salon: the agent stops its own failed offer", story("salon", "quiet_day", None, "STOP")),
     ("Clothing shop: a smaller discount earns more", story("clothing", "discounts", None, "KEEP")),

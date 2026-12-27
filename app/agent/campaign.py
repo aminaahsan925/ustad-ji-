@@ -3,12 +3,16 @@
 Codes stay inside the app. Nothing is sent to customers.
 """
 
+import csv
+import io
 import secrets
+from collections import defaultdict
 from dataclasses import asdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
-from app.agent import store
+from app.agent import store, words
 from app.agent.tools import Context
+from app.data import repository as repo
 from app.data.db import Database, tx
 from app.domain import simulator
 from app.domain.economics import Plan, discount_at
@@ -16,6 +20,7 @@ from app.domain.leaks import DAY_NAMES
 
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I, which are easy to misread
 PAKISTAN = timezone(timedelta(hours=5))
+LEAST_REAL_DAYS = 7  # newer sales must cover at least this long to judge an offer
 NOTHING = {"bill": 0, "discount": 0, "gift": 0}
 
 
@@ -74,8 +79,47 @@ def stop(run_id: str) -> dict:
         if run["status"] != "RUNNING":
             raise Refused("There is no live offer to stop.")
         store.update_run(db, run_id, status="STOPPED")
+        past = [e["data"] for e in store.events_after(db, run_id, 0) if e["type"] == "result"]
+        rank = next(s["result"] for s in store.steps(db, run_id) if s["tool"] == "rank_leaks")
+        extra = sum(p["measured"]["extra_profit"] for p in past)
+        store.add_lesson(db, run, {
+            "leak": rank["chosen"], "approach": rank["approach"], "decision": "OWNER", "extra_profit": extra,
+            "spent": sum(p["measured"]["spent"] for p in past), "rounds": len(past),
+            "simulated": any(p["simulated"] for p in past),
+            "text": words.lesson(rank["chosen"], rank["approach"], "OWNER", extra, [])})
         store.add_event(db, run_id, "stopped", {"text": "You stopped the offer. Unused codes no longer work."})
         return {"status": "STOPPED"}
+
+
+def offer_list(run_id: str) -> str:
+    """Who gets the offer and who must not, as a CSV the owner can use. The app never contacts anyone."""
+    with tx(write=False) as db:
+        people = store.trial(db, run_id)
+    if not people:
+        raise Refused("There is no approved offer yet.")
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(["customer", "gets_offer", "code"])
+    for p in people:
+        gets = not p["held_back"] and not p["closed"]
+        writer.writerow([p["customer_id"], "yes" if gets else "no", (p["code"] or "") if gets else ""])
+    return out.getvalue()
+
+
+def real_outcomes(sales: list[dict], people: list[dict], gift_cost: int) -> list[dict]:
+    """What each person in the trial really bought, from the owner's own newer sales."""
+    wanted, found = {p["customer_id"] for p in people}, defaultdict(lambda: [0, 0, 0, False])
+    for s in sales:
+        if s["customer_id"] in wanted:
+            full = round(s["amount"] * 100 / (100 - s["discount_pct"]))
+            total = found[s["customer_id"]]
+            total[0] += full
+            total[1] += full - s["amount"]
+            if s["offer"]:
+                total[2] += gift_cost
+                total[3] = True
+    return [{"customer_id": c, "bill": b, "discount": d, "gift": g, "used_offer": used}
+            for c, (b, d, g, used) in found.items()]
 
 
 def view(run_id: str) -> dict:
@@ -98,13 +142,14 @@ def in_round(people: list[dict], outcomes: list[dict], round_: int, action: str)
 
 
 def two_weeks_pass(run_id: str) -> dict:
-    """Simulates the next two weeks, then hands the outcome to the agent to judge."""
+    """Uses the owner's newer sales if there are enough, otherwise simulates two weeks. Then the agent judges."""
     with tx(write=False) as db:
         run = store.get_run(db, run_id)
         results = {s["tool"]: s["result"] for s in store.steps(db, run_id) if s["result"] is not None}
+        newer = repo.sales_between(db, run["business_id"], run["measured_to"] or "9999")
     if run["status"] != "RUNNING":
         raise Refused("There is no live offer to measure.")
-    ctx = Context(run["business_id"], run["limits"], "RUNNING", results=results)
+    ctx = Context(run["business_id"], run["limits"], "RUNNING", results=results, cycle=run["cycle"])
     typical, old_discount = ctx.target["typical_bill"], ctx.target["leak"].get("discount_pct", 0)
     with tx() as db:
         run = store.lock_run(db, run_id)
@@ -113,16 +158,25 @@ def two_weeks_pass(run_id: str) -> dict:
         plan, round_ = approved_plan(db, run_id), run["trial_round"] + 1
         people = in_round(store.trial(db, run_id), store.outcomes(db, run_id), round_, plan.action)
         already = {p["customer_id"]: p for p in people if p["used_at"] is not None}  # real use at the till
-        found = simulator.two_weeks(
-            f"{run['business_id']}-{round_}", plan.action, people, typical, asdict(plan),
+        first, last = (newer[0]["day"], max(s["day"] for s in newer)) if newer else (None, None)
+        real = bool(newer) and (date.fromisoformat(last) - date.fromisoformat(run["measured_to"])).days >= LEAST_REAL_DAYS
+        seed = run["business_id"] if run["cycle"] == 1 else f"{run['business_id']}-{run['cycle']}"
+        found = real_outcomes(newer, people, run["limits"]["gift_cost"] if plan.gift else 0) if real \
+            else simulator.two_weeks(
+            f"{seed}-{round_}", plan.action, people, typical, asdict(plan),
             old_discount if plan.action == "reprice" else 0, run["limits"]["gift_cost"])
+        if real:
+            already = {}  # the owner's sales already include purchases made with a code
         found = [o for o in found if o["customer_id"] not in already]
         found += [{k: p[k] for k in ("customer_id", "bill", "discount", "gift")} | {"used_offer": True}
                   for p in already.values()]
         store.add_outcomes(db, run_id, round_, found)
-        store.update_run(db, run_id, status="MEASURING", trial_round=round_, phase=run["phase"] + 1)
-        store.add_event(db, run_id, "time_passed", {"round": round_, "text": "Two weeks pass (simulated)"})
-        return {"status": "MEASURING", "round": round_}
+        store.update_run(db, run_id, status="MEASURING", trial_round=round_, phase=run["phase"] + 1,
+                         measured_to=last if real else run["measured_to"])
+        store.add_event(db, run_id, "time_passed", {
+            "round": round_, "simulated": not real,
+            "text": f"Your real sales from {first} to {last}" if real else "Two weeks pass (simulated)"})
+        return {"status": "MEASURING", "round": round_, "simulated": not real}
 
 
 def trial_people(db: Database, run: dict) -> list[dict]:

@@ -32,7 +32,8 @@ def test_the_app_refuses_drifted_samples():
         samples.check()
 
 
-def test_each_business_has_a_different_leak():
+def test_each_business_has_its_own_leaks():
+    assert sizes("bakery") == {"lost_customers": 284_213, "discounts": 70_656, "quiet_day": 89_280}
     assert sizes("restaurant") == {"lost_customers": 397_782, "discounts": 0, "quiet_day": None}
     assert sizes("salon") == {"lost_customers": 0, "discounts": 0, "quiet_day": 108_000}
     assert sizes("clothing") == {"lost_customers": 0, "discounts": 302_400, "quiet_day": 0}

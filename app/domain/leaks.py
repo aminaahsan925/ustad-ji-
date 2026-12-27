@@ -120,12 +120,3 @@ def test_weather(book: Book) -> dict:
         "verdict": "GUILTY" if guilty else "CLEARED", "drop_per_day": round(drop), "drop_pct": round(100 * drop / before, 1),
         "rain_part": round(rain_part), "rain_pct": round(100 * rain_part / drop, 1),
     }
-
-
-def choose(leaks: list[dict], weather: dict, sales_now: int) -> dict:
-    """The biggest leak worth fixing, or the reason to do nothing."""
-    ranked = sorted((x for x in leaks if x["size"]), key=lambda x: -x["size"])
-    if weather["verdict"] == "GUILTY":
-        return {"chosen": None, "why": "weather"}
-    big = [x for x in ranked if x["size"] * 100 >= WORTH_FIXING_PCT * sales_now]
-    return {"chosen": big[0]["id"], "why": "biggest"} if big else {"chosen": None, "why": "nothing_big"}
