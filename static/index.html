@@ -12,17 +12,23 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <div id="stage" role="img" aria-label="A glass tank of liquid gold. Its level shows sales, and coins pour out of each leak.">
+  </div>
+  <div class="page">
   <header>
     <div class="wrap">
-      <p class="source" id="source">Mock data only</p>
       <h1>Izafa <span class="urdu" lang="ur" dir="rtl">اضافہ</span></h1>
       <p class="tag">Finds what is leaking your sales, fixes it, learns, and moves to the next.</p>
-      <nav id="tabs" aria-label="Choose a business"></nav>
-      <button type="button" id="open-upload" class="link">Use your own sales file</button>
+      <a class="begin" href="#choose" id="begin">Find the leak</a>
     </div>
   </header>
 
   <main class="wrap">
+    <section id="choose">
+      <p class="source" id="source">Mock data only</p>
+      <nav id="tabs" aria-label="Choose a business"></nav>
+      <button type="button" id="open-upload" class="link">Use your own sales file</button>
+    </section>
     <form id="upload" class="card" hidden>
       <h2>Attach your own business</h2>
       <p>Upload a CSV file with one row per sale, covering at least 4 weeks. It needs date, customer and amount. Offer, discount and weather are optional.</p>
@@ -73,6 +79,8 @@
       <p id="reply" role="status"></p>
     </form>
   </main>
+  </div>
   <script src="app.js"></script>
+  <script type="module" src="stage.js"></script>
 </body>
 </html>
