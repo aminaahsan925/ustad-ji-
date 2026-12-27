@@ -70,6 +70,7 @@ CREATE INDEX IF NOT EXISTS runs_by_business ON runs (business_id);
 
 _pool = None
 _pool_lock = threading.Lock()
+_open = threading.local()
 
 
 def is_postgres() -> bool:
@@ -136,7 +137,23 @@ class Database:
 
 @contextmanager
 def tx(write: bool = True):
-    """One transaction: everything inside is saved together or not at all."""
+    """One transaction: everything inside is saved together or not at all.
+
+    A second transaction inside the first is refused. It would hold two connections at once, and under
+    load every server thread could end up waiting for a connection that another one holds.
+    """
+    if getattr(_open, "busy", False):
+        raise RuntimeError("Finish the open transaction before starting another one")
+    _open.busy = True
+    try:
+        with _transaction(write) as db:
+            yield db
+    finally:
+        _open.busy = False
+
+
+@contextmanager
+def _transaction(write: bool):
     if is_postgres():
         with _get_pool().connection() as connection:
             yield Database(connection, True)

@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from app.data import importer, repository as repo
+from app.data.db import tx
 from app.domain import playbook
 from tests.conftest import pick
 from tests.test_upload import upload
@@ -144,3 +145,10 @@ def test_the_same_sales_cannot_be_added_twice(agent, client):
     again = add_sales(client, business_id, rows)
     assert again.status_code == 422 and "must start after" in again.json()["detail"]["problems"][0]
     assert add_sales(client, "bakery", rows).status_code == 409
+
+
+def test_a_transaction_inside_another_is_refused():
+    """Two connections per request once made servers block each other under load."""
+    with tx(), pytest.raises(RuntimeError, match="open transaction"):
+        repo.sales("bakery")
+    assert repo.sales("bakery")

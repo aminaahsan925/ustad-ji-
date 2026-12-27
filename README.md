@@ -111,7 +111,7 @@ gcloud run services update izafa --region us-central1 \
 
 Each server opens up to 5 connections (`DB_POOL_SIZE`), so 10 servers need up to 50.
 
-**Measured locally:** 3 app servers and PostgreSQL 16 sharing a 2-core machine, without Gemini. 100 owners ran the whole story at the same time in 48 seconds with no failures. Repeat it with `scripts/load_test.py`.
+**Measured locally:** 3 app servers and PostgreSQL 16 sharing a 2-core machine, without Gemini. 100 owners at the same time each finished an analysis, an approval and a trial in about 47 seconds. Four runs in a row had no failures. Repeat it with `scripts/load_test.py`.
 
 ## How it works
 

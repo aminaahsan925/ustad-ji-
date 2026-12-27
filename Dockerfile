@@ -9,4 +9,4 @@ COPY static static
 RUN SQLITE_PATH=/tmp/build.db python -c "from app.main import prepare; prepare()" && rm /tmp/build.db
 RUN useradd --system app
 USER app
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080} --timeout-keep-alive 75"]

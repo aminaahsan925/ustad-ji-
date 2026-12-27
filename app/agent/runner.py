@@ -229,7 +229,7 @@ class Runner:
                              ("bought", "expected", "extra") + (("dropped",) if decision["decision"] == "NARROW" else ()))
         again = decision["decision"] == "NARROW" and run["trial_round"] < LAST_ROUND
         status = "RUNNING" if again else "DONE"
-        rank = ctx.results["rank_leaks"]
+        rank, open_leaks, sales_now = ctx.results["rank_leaks"], list(ctx.leaks.values()), ctx.book.sales_after
         with self._save(run) as db:
             passed = [e["data"] for e in store.events_after(db, run["run_id"], 0) if e["type"] == "time_passed"][-1]
             store.close_parts(db, run["run_id"], decision["drop"])
@@ -247,8 +247,7 @@ class Runner:
                     "simulated": any(p["simulated"] for p in past),
                     "text": words.lesson(rank["chosen"], rank["approach"], final, extra, decision["keep_labels"])}
                 store.add_lesson(db, run, lesson)
-                coming = playbook.choose(list(ctx.leaks.values()), ctx.results["check_weather"], ctx.book.sales_after,
-                                         [*ctx.lessons, lesson])
+                coming = playbook.choose(open_leaks, ctx.results["check_weather"], sales_now, [*ctx.lessons, lesson])
                 store.add_event(db, run["run_id"], "report", lesson | {
                     "signal": measured["signal"], "next": coming["chosen"] and {
                         "name": LEAK_NAMES[coming["chosen"]], "same_leak": coming["chosen"] == rank["chosen"],
