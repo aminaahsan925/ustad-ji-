@@ -1,506 +1,754 @@
-// The night world. It only draws what app.js puts in window.scene:
-//   name, title    the business on the sign
+// The night bazaar. It only draws what app.js puts in window.scene:
+//   name, title    the business on the signboard
 //   glow           0 to 1, sales now compared with the better period: how brightly the shop shines
-//   weeks, normal  weekly sales, and the best week of the earlier period
+//   weeks, normal  weekly sales, and the best week of the earlier period (0 if sales did not fall)
+//   raised         how many of the five fallen letters stand again: one for every offer that worked
 //   view           where the camera is while the agent works: shop, sales, ice, tag, days or gate
-//   rain, scan     the weather is being tested; the agent is thinking
+//   rain, scan     the weather is being tested; the agent is searching with its torch
 //   ghosts         lost customers from the server; thaw 0 to 1; stay: share that kept buying, or null
 //   tag, days      the other two leaks: null, or { label, amount, state }
-//   gate           closed, waiting or open
+//   gate, flow     closed, waiting or open; coins stream back to the shop once the owner approved
 //   burst          goes up when an offer is kept
-//   flow           true once the owner approved: coins stream back to the shop
-// Until the agent starts, scrolling flies the camera into the shop and out to the sales valley (window.flight, moved by GSAP).
+// Until the agent starts, scrolling flies the camera down the lane (window.flight, moved by GSAP).
 import * as THREE from "./vendor/three.module.min.js";
 
-const host = document.getElementById("stage");
-const WARM = 0xffb454, ICE = 0x9fe3ff, LOSS = 0xff9a2e, DONE = 0xfff1da; // one accent colour, white and ice
+const host = document.getElementById("stage"), narrow = innerWidth < 960;
+const WARM = 0xffa64d, LAMP = 0xffc98a, ICE = 0xa9dcf0;
 const VIEWS = { // camera position and the point it looks at
-  hero: [[3.2, 2.6, 14.5], [0, 1.9, 0]], inside: [[0.7, 1.8, 2.3], [-0.5, 1.35, -4]], shop: [[-3.4, 2.6, 11], [0, 1.8, 0]],
-  sales: [[0, 3.3, -3.6], [0, 1.7, -15]], ice: [[0, 2.5, -18.4], [0, 1.6, -29]], gate: [[0, 2, -35.2], [0, 2.7, -47]],
-  tag: [[-8, 2.2, -15.5], [-14.5, 2, -21]], days: [[8, 2.4, -15.5], [14.5, 1.5, -21]],
+  hero: narrow ? [[0.6, 2.3, 18], [0, 2.5, 0]] : [[-2.2, 1.55, 13.6], [-2.5, 2.35, 0]], inside: [[0.3, 1.7, 2.6], [-0.3, 1.3, -6]],
+  shop: narrow ? [[0.6, 2.3, 16.5], [0, 2.1, 0]] : [[-1.5, 1.9, 14], [-2.6, 1.7, 0]], sales: [[0.3, 2.3, -3.6], [0, 1.35, -14]],
+  ice: [[0, 1.75, -18.4], [0, 1.45, -29]], gate: [[0, 1.6, -33.2], [0, 3.5, -47]], tag: [[-6.4, 2, -15.5], [-13, 2.1, -21]], days: [[6.4, 2.2, -15.5], [13, 1.7, -21]],
 };
-const clamp = (x) => Math.min(1, Math.max(0, x));
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const smooth = (x) => x * x * (3 - 2 * x);
-if (innerWidth < 960) VIEWS.hero = [[2.4, 2.9, 17], [0, 1.9, 0]];
+// The outlines of S, A, L and E in the typeface Anton (SIL Open Font License), 1 unit tall
+const GLYPHS = {"S":[0.537,[["M",0.282,-0.009],["Q",0.145,-0.009,0.084,0.059],["Q",0.024,0.127,0.024,0.276],["L",0.024,0.374],["L",0.222,0.374],["L",0.222,0.249],["Q",0.222,0.214,0.232,0.195],["Q",0.243,0.175,0.269,0.175],["Q",0.296,0.175,0.307,0.191],["Q",0.317,0.207,0.317,0.243],["Q",0.317,0.289,0.308,0.32],["Q",0.299,0.351,0.276,0.379],["Q",0.254,0.407,0.214,0.445],["L",0.124,0.53],["Q",0.024,0.625,0.024,0.747],["Q",0.024,0.875,0.083,0.942],["Q",0.143,1.009,0.255,1.009],["Q",0.393,1.009,0.45,0.936],["Q",0.508,0.863,0.508,0.713],["L",0.305,0.713],["L",0.305,0.782],["Q",0.305,0.802,0.293,0.814],["Q",0.281,0.825,0.261,0.825],["Q",0.237,0.825,0.226,0.812],["Q",0.215,0.798,0.215,0.777],["Q",0.215,0.756,0.227,0.732],["Q",0.238,0.707,0.272,0.676],["L",0.387,0.565],["Q",0.422,0.532,0.451,0.495],["Q",0.48,0.459,0.497,0.41],["Q",0.515,0.361,0.515,0.291],["Q",0.515,0.151,0.463,0.071],["Q",0.411,-0.009,0.282,-0.009]]],"A":[0.565,[["M",0.017,0.0],["L",0.114,1.0],["L",0.453,1.0],["L",0.548,0.0],["L",0.359,0.0],["L",0.344,0.161],["L",0.224,0.161],["L",0.211,0.0],["M",0.238,0.321],["L",0.329,0.321],["L",0.285,0.83],["L",0.276,0.83]]],"L":[0.463,[["M",0.044,0.0],["L",0.044,1.0],["L",0.244,1.0],["L",0.244,0.17],["L",0.45,0.17],["L",0.45,0.0]]],"E":[0.479,[["M",0.044,0.0],["L",0.044,1.0],["L",0.444,1.0],["L",0.444,0.807],["L",0.248,0.807],["L",0.248,0.612],["L",0.436,0.612],["L",0.436,0.424],["L",0.248,0.424],["L",0.248,0.195],["L",0.457,0.195],["L",0.457,0.0]]]};
 let still = window.calm; // the animation button in app.js changes this
+
+let seed = 7; // the same street every time
+const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const between = (a, b) => a + random() * (b - a);
 
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
 } catch {
   import("./flat.js"); // no WebGL: the same story, drawn in 2D
 }
-if (renderer) start();
+if (renderer) document.fonts.load('80px Gulzar', "اضافہ").catch(() => {}).then(start);
 
 function start() {
   const phone = Math.min(innerWidth, innerHeight) < 600;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMappingExposure = 1.2;
   host.prepend(renderer.domElement);
-  const world = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, 0.1, 220);
-  world.background = new THREE.Color(0x060a18);
-  world.fog = new THREE.Fog(0x0a1126, 14, 62);
-  world.add(new THREE.HemisphereLight(0x5f7fd0, 0x0a0a18, 0.75));
-  const moon = new THREE.DirectionalLight(0x9db8ff, 1.1);
-  moon.position.set(-14, 20, 6);
-  world.add(moon);
+  const world = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200), dummy = new THREE.Object3D();
+  camera.layers.enable(1); // layer 1 is left out of the reflections in the wet stone
+  world.background = new THREE.Color(0x05080c);
+  world.fog = new THREE.FogExp2(0x0a1218, 0.026);
+  world.environment = studio(renderer);
+  world.environmentIntensity = 0.32;
 
-  const paint = (color, more) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...more });
-  const lit = (color, more) => new THREE.MeshBasicMaterial({ color, ...more });
-  const mesh = (shape, look, x = 0, y = 0, z = 0, parent = world) => {
+  const mesh = (shape, look, x = 0, y = 0, z = 0, parent = world, shade = true) => {
     const m = new THREE.Mesh(shape, look);
     m.position.set(x, y, z);
+    m.castShadow = m.receiveShadow = shade;
     parent.add(m);
     return m;
   };
   const box = (w, h, d, look, x, y, z, parent) => mesh(new THREE.BoxGeometry(w, h, d), look, x, y, z, parent);
+  const paint = (color, more) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...more });
+  const lit = (color, more) => new THREE.MeshBasicMaterial({ color, ...more });
+  const many = (shape, look, count, put, parent = world) => {
+    const m = new THREE.InstancedMesh(shape, look, count);
+    for (let i = 0; i < count; i++) { dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(1); put(dummy, i, m); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); }
+    m.castShadow = m.receiveShadow = true;
+    m.frustumCulled = false;
+    parent.add(m);
+    return m;
+  };
   const halo = picture(128, 128, (c) => {
     const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
-    g.addColorStop(0, "#ffffff"); g.addColorStop(0.25, "#ffffff70"); g.addColorStop(1, "#ffffff00");
+    g.addColorStop(0, "#fff"); g.addColorStop(0.2, "#ffffff80"); g.addColorStop(0.5, "#ffffff1c"); g.addColorStop(1, "#ffffff00");
     c.fillStyle = g; c.fillRect(0, 0, 128, 128);
   });
-  const glow = (color, size, x, y, z, parent = world) => {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  const glow = (color, size, x, y, z, parent = world, opacity = 1) => {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo, color, opacity, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
     s.scale.setScalar(size);
     s.position.set(x, y, z);
+    s.layers.set(1);
     parent.add(s);
     return s;
   };
 
-  // Snowy ground, flat along the road the camera follows, and stars
-  const ground = new THREE.PlaneGeometry(130, 130, phone ? 90 : 150, phone ? 90 : 150);
-  ground.rotateX(-Math.PI / 2);
-  const spots = ground.attributes.position;
-  for (let i = 0; i < spots.count; i++) spots.setY(i, land(spots.getX(i), spots.getZ(i) - 18));
-  ground.computeVertexNormals();
-  mesh(ground, paint(0x25345f, { roughness: 0.9 }), 0, 0, -18);
-  world.add(points(phone ? 350 : 800, 0xcfe0ff, 0.35, false, () => {
-    const a = Math.random() * 6.28, h = Math.random() * 0.9 + 0.08, r = 95;
-    return [Math.cos(a) * r * Math.sqrt(1 - h * h), h * r, Math.sin(a) * r * Math.sqrt(1 - h * h) - 18];
-  }).cloud);
-  const lamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 8, 6), lit(0xffc678), 64), dummy = new THREE.Object3D();
-  for (let i = 0; i < 64; i++) {
-    dummy.position.set(i % 2 ? 3.7 : -3.7, 0.12, 10 - Math.floor(i / 2) * 1.75);
-    dummy.updateMatrix();
-    lamps.setMatrixAt(i, dummy.matrix);
-  }
-  world.add(lamps);
-  const mist = Array.from({ length: phone ? 9 : 18 }, (_, i) => { // low fog drifting across the road
-    const m = glow(0x6f8fd8, 9 + (i % 4) * 3, 0, 0, 0);
-    m.scale.y *= 0.3;
-    m.userData = { x: (i * 7.3) % 26, z: 6 - i * 3.2, y: 0.5 + (i % 3) * 0.35 };
-    return m;
+  // Surfaces, painted here so nothing has to be downloaded
+  const plaster = (tint) => surface(512, tint, (c, bump) => {
+    blots(c, bump, 260, 512, 10, 90, 0.05);
+    for (let i = 0; i < 26; i++) { // damp running down from the roof
+      const x = random() * 512, w = between(4, 26), g = c.createLinearGradient(0, 0, 0, between(120, 460));
+      g.addColorStop(0, "#0008"); g.addColorStop(1, "#0000"); c.fillStyle = g; c.fillRect(x, 0, w, 512);
+    }
+    for (let i = 0; i < 9; i++) { // plaster fallen off the bricks
+      const x = random() * 480, y = random() * 480, w = between(30, 110), h = between(20, 70);
+      for (let r = 0; r < h / 11; r++) for (let k = 0; k < w / 24; k++) {
+        const bx = x + k * 24 + (r % 2) * 12 + between(-3, 3), by = y + r * 11;
+        c.fillStyle = `hsl(${between(10, 20)} 42% ${between(20, 32)}%)`; c.fillRect(bx, by, 22, 9);
+        bump.fillStyle = "#555"; bump.fillRect(bx, by, 22, 9);
+      }
+    }
   });
+  const shutter = surface(256, "#4c5a5c", (c, bump) => {
+    for (let y = 0; y < 256; y += 16) {
+      for (const [k, light, dark] of [[c, "#ffffff16", "#0007"], [bump, "#fff", "#000"]]) { const g = k.createLinearGradient(0, y, 0, y + 16); g.addColorStop(0, dark); g.addColorStop(0.45, light); g.addColorStop(1, dark); k.fillStyle = g; k.fillRect(0, y, 256, 16); }
+    }
+    for (let i = 0; i < 60; i++) { c.fillStyle = `rgba(${between(90, 140)},${between(45, 65)},20,${between(0.05, 0.3)})`; c.fillRect(random() * 256, random() * 256, between(1, 5), between(8, 70)); }
+  });
+  const timber = (tint) => surface(256, tint, (c, bump) => {
+    for (let i = 0; i < 170; i++) { const x = random() * 256, v = random(); c.fillStyle = v > 0.6 ? "#ffffff0c" : "#00000030"; c.fillRect(x, 0, between(0.5, 3), 256); bump.fillStyle = "#0004"; bump.fillRect(x, 0, 1.5, 256); }
+    for (const x of [0, 64, 128, 192]) { c.fillStyle = "#000a"; c.fillRect(x, 0, 2, 256); bump.fillStyle = "#000"; bump.fillRect(x, 0, 3, 256); }
+  });
+  const using = ({ map, bump }, rx, ry, more = {}) => {
+    const a = map.clone(), b = bump.clone();
+    for (const t of [a, b]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); }
+    return new THREE.MeshStandardMaterial({ map: a, bumpMap: b, bumpScale: 2.5, roughness: 0.92, ...more });
+  };
+  const WALLS = [plaster("#6f6552"), plaster("#4f665f"), plaster("#7a5a47"), plaster("#57606b")], teak = timber("#4a2d1b"), old = timber("#2f4d49");
 
-  // A dark street, so the one bright shop stands out
-  const dark = paint(0x111a38), dim = lit(0x35508f);
-  for (const [x, w, h, z] of [[-7.2, 5, 5.2, -0.5], [-12.6, 5, 7.4, -1.5], [7.2, 5, 4.4, -0.5], [12.6, 5, 6.6, -1.5], [-18, 5, 5, -3], [18, 5, 8, -3]]) {
-    box(w, h, 5, dark, x, h / 2, z);
-    for (let i = 0; i < 6 && x > 0; i++) if ((i * 7 + Math.abs(x) * 3) % 5 > 1.8) box(0.65, 0.5, 0.05, dim, x + (i % 3 - 1) * 1.4, h * (i < 3 ? 0.45 : 0.75), z + 2.52);
+  // Wet stone street. Puddles reflect the lamps; the stone between them stays dull.
+  const stones = surface(1024, "#23272a", (c, bump) => {
+    bump.fillStyle = "#000"; bump.fillRect(0, 0, 1024, 1024);
+    for (let r = 0; r < 16; r++) for (let x = -(r % 2) * 45; x < 1024;) {
+      const w = between(62, 118), v = between(16, 27);
+      c.fillStyle = `hsl(${between(195, 215)} 7% ${v}%)`; round(c, x + 3, r * 64 + 3, w - 6, 58, 12);
+      const shade = Math.floor(between(120, 235)); bump.fillStyle = `rgb(${shade},${shade},${shade})`; round(bump, x + 5, r * 64 + 5, w - 10, 54, 14);
+      x += w;
+    }
+    blots(c, bump, 200, 1024, 10, 90, 0.05);
+  });
+  const street = new THREE.Mesh(new THREE.PlaneGeometry(70, 90), using(stones, 11, 14, { roughness: 0.52, metalness: 0.05, bumpScale: 5 }));
+  street.rotation.x = -Math.PI / 2;
+  street.position.set(0, 0, -18);
+  street.receiveShadow = true;
+  world.add(street);
+  if (!phone) {
+    const wet = new THREE.Reflector(new THREE.PlaneGeometry(26, 80), { textureWidth: 640, textureHeight: 400, multisample: 0, clipBias: 0.002, shader: {
+      name: "Wet", uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, grit: { value: stones.bump } },
+      vertexShader: "uniform mat4 textureMatrix; varying vec4 v; varying vec3 p; void main() { v = textureMatrix * vec4(position, 1.0); vec4 w = modelMatrix * vec4(position, 1.0); p = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }",
+      fragmentShader: `uniform sampler2D tDiffuse, grit; varying vec4 v; varying vec3 p;
+        float hash(vec2 a) { return fract(sin(dot(a, vec2(12.9898, 78.233))) * 43758.5453); }
+        float noise(vec2 a) { vec2 i = floor(a), f = fract(a); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.0), f.x), f.y); }
+        void main() {
+          float stone = texture2D(grit, p.xz * vec2(0.157, -0.156)).r;
+          float pool = smoothstep(0.42, 0.72, noise(p.xz * 0.34) * 0.65 + noise(p.xz * 1.1) * 0.35);
+          float far = distance(p, cameraPosition);
+          vec2 uv = v.xy / v.w + (stone - 0.5) * 0.014 * (1.0 - pool);
+          vec3 sum = vec3(0.0);
+          float spread = mix(0.02, 0.004, pool);
+          for (int i = -3; i <= 3; i++) sum += min(texture2D(tDiffuse, uv + vec2(0.0, float(i) * spread * 0.5)).rgb, 2.5);
+          gl_FragColor = vec4(sum / 7.0 * mix(0.16, 0.62, pool) * exp(-far * 0.028), 1.0);
+        }` } });
+    wet.rotation.x = -Math.PI / 2;
+    wet.position.set(0, 0.012, -14);
+    Object.assign(wet.material, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    wet.layers.set(1);
+    world.add(wet);
   }
 
-  // The shop: open in front and behind, so the camera can fly through
-  const wall = paint(0x5c3828), wood = paint(0x4a2818), shop = new THREE.Group();
+  // Light: a cold moon, the shop's own lamps throwing long shadows into the street, and bulbs on wires
+  world.add(new THREE.HemisphereLight(0x5f8fa8, 0x0c1014, 0.85));
+  const moon = new THREE.DirectionalLight(0x9cc6dc, 1.7);
+  moon.position.set(-9, 17, 10);
+  world.add(moon);
+  const inside = new THREE.PointLight(LAMP, 30, 12, 1.6), spill = new THREE.SpotLight(WARM, 260, 26, 1.05, 0.7, 1.55);
+  inside.position.set(0, 2.5, -0.4);
+  spill.position.set(0.4, 2.5, 0.8);
+  spill.target.position.set(-1.6, 0, 9);
+  spill.castShadow = true;
+  spill.shadow.mapSize.set(phone ? 512 : 1024, phone ? 512 : 1024);
+  spill.shadow.bias = -0.002;
+  spill.shadow.camera.near = 1.2;
+  world.add(inside, spill, spill.target);
+  const lane = [[-3, 4.4, 6.5], [2.6, 4.2, -9]].map(([x, y, z]) => { const l = new THREE.PointLight(WARM, 26, 15, 1.7); l.position.set(x, y, z); world.add(l); return l; });
+
+  // The lane: old houses, shops shut for the night
+  const windowLook = lit(0x9b6a34), board = ["بند ہے", "جنرل اسٹور", "درزی", "میڈیکل", "کتاب گھر", "موچی"];
+  const house = (x, z, w, h, d, k, face) => { // face: -1 or 1 looks across the lane, 0 looks towards the camera
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = face * Math.PI / 2;
+    world.add(g);
+    const wall = using(WALLS[k % 4], w / 5, h / 5);
+    box(w, h, d, wall, 0, h / 2, -d / 2, g);
+    box(w + 0.3, 0.22, 0.5, wall, 0, h, 0, g);
+    box(w + 0.1, 0.14, 0.35, wall, 0, 3.35, 0.05, g);
+    const bays = Math.max(1, Math.round(w / 3.2));
+    for (let i = 0; i < bays; i++) {
+      const bx = (i - (bays - 1) / 2) * (w / bays), bw = w / bays - 0.7;
+      box(bw, 2.35, 0.1, using(shutter, 1, 1.4, { metalness: 0.45, roughness: 0.55 }), bx, 1.2, 0.05, g);
+      box(bw + 0.2, 0.16, 0.3, wall, bx, 2.45, 0.1, g);
+      const s = mesh(new THREE.PlaneGeometry(bw, 0.6), paint(0xffffff, { map: signboard(board[(k + i) % board.length], ["#16423f", "#5a1f1a", "#1d2f52"][(k + i) % 3], bw / 0.6) }), bx, 2.86, 0.09, g);
+      s.rotation.x = 0.08;
+      for (let f = 1; f * 2.9 + 1.7 < h; f++) {
+        const wy = 2.1 + f * 2.35, on = (k * 3 + i * 5 + f * 2) % 5 === 0;
+        box(1, 1.45, 0.12, using(old, 1, 1), bx, wy, 0.02, g);
+        if (on) mesh(new THREE.PlaneGeometry(0.72, 1.15), windowLook, bx, wy, 0.09, g, false);
+        for (const q of [-0.24, 0, 0.24]) box(0.045, 1.3, 0.05, using(old, 0.2, 1), bx + q, wy, 0.12, g);
+        if ((k + i) % 2 === 0) { // a small wooden balcony
+          box(1.7, 0.1, 0.7, using(teak, 1, 1), bx, wy - 0.85, 0.35, g);
+          for (let r = 0; r < 8; r++) box(0.04, 0.55, 0.04, using(teak, 0.2, 1), bx - 0.78 + r * 0.223, wy - 0.55, 0.66, g);
+          box(1.7, 0.07, 0.07, using(teak, 1, 0.2), bx, wy - 0.26, 0.66, g);
+        }
+      }
+    }
+  };
+  [[-7, 6.8, 6.6], [7, 6.6, 8.4], [-14, 6.6, 8], [14, 6.6, 6.4]].forEach(([x, w, h], i) => house(x, 0.6 - Math.abs(x) * 0.05, w, h, 5, i, 0));
+  [[-7.6, -5.5, 6, 7], [7.6, -5.5, 6, 6], [-7.6, -11.4, 5.4, 6], [7.6, -11.4, 5.4, 8], [-7.4, -28.6, 7, 7.5], [7.4, -28.6, 7, 6], [-7.4, -36.4, 8, 6.4], [7.4, -36.4, 8, 8], [-7.4, -43.6, 6, 8], [7.4, -43.6, 6, 7]]
+    .forEach(([x, z, w, h], i) => house(x, z, w, h, 4, i + 1, x < 0 ? 1 : -1));
+  for (const x of [-20, 20]) house(x, -22, 14, 8, 4, 2, x < 0 ? 1 : -1);
+
+  // Wires and bulbs across the lane
+  const wireLook = new THREE.LineBasicMaterial({ color: 0x050505 }), bulbs = [], strings = [];
+  const wire = (a, b, sag, light) => {
+    const at = (k) => new THREE.Vector3().lerpVectors(a, b, k).setY(a.y + (b.y - a.y) * k - Math.sin(Math.PI * k) * sag);
+    strings.push(new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 25 }, (_, i) => at(i / 24))), wireLook));
+    if (light) for (let i = 1; i < light; i++) bulbs.push(at(i / light));
+  };
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  wire(V(-9.5, 5.6, 0.9), V(6.6, 4.9, 7.5), 0.9, 13);
+  wire(V(-7, 5.9, 0.6), V(9, 5.5, 0.8), 0.55, 15);
+  wire(V(-7.4, 5.2, -7), V(7.4, 5.4, -11), 1, 14);
+  wire(V(7.4, 5.3, -4), V(-7.4, 5, -13), 1.1, 14);
+  wire(V(-7.2, 5.4, -27), V(7.2, 5.2, -35), 1.1, 12);
+  for (let i = 0; i < 16; i++) wire(V(-7.5, between(4.6, 7), between(-44, 1)), V(7.5, between(4.6, 7), between(-44, 1)), between(0.3, 1.3), 0);
+  for (let i = 0; i < 7; i++) wire(V(-12, 6.4 + i * 0.1, 1), V(12, 6 + random() * 0.8, 1.2), between(0.3, 0.9), 0);
+  world.add(...strings);
+  const bulbLook = lit(0xffd08c);
+  bulbLook.color.multiplyScalar(2.6);
+  const lights = many(new THREE.SphereGeometry(0.055, 10, 8), bulbLook, bulbs.length, (d, i) => d.position.copy(bulbs[i]).setY(bulbs[i].y - 0.1));
+  lights.castShadow = false;
+
+  // The shop, open at the front and the back so the camera can fly through
+  const shop = new THREE.Group(), brick = using(WALLS[2], 0.8, 0.9), wood = using(teak, 1, 1);
   world.add(shop);
   for (const side of [-1, 1]) {
-    box(0.2, 3.4, 5, wall, side * 3.2, 1.7, 0, shop);
-    box(2, 0.95, 0.2, wall, side * 2.2, 0.47, 2.5, shop);
-    box(0.16, 3.4, 0.26, wood, side * 1.2, 1.7, 2.5, shop);
-    box(1.6, 3.4, 0.2, wall, side * 2.4, 1.7, -2.5, shop);
-    for (const y of [0.8, 1.5, 2.2]) box(0.45, 0.07, 4.2, wood, side * 2.85, y, -0.2, shop);
+    box(0.25, 3.2, 5, brick, side * 3.2, 1.6, 0, shop);
+    box(1.4, 3.2, 0.2, brick, side * 2.5, 1.6, -2.5, shop);
+    box(0.3, 3.2, 0.36, using(teak, 0.4, 1.4), side * 3.1, 1.6, 2.5, shop);
+    for (const y of [0.55, 1.15, 1.75, 2.35]) box(0.5, 0.05, 4.3, wood, side * 2.85, y, -0.2, shop);
   }
-  const lampLook = lit(0xffd9a0), glass = lit(0xffb95e, { transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false });
-  for (const side of [-1, 1]) box(1.9, 1.7, 0.05, glass, side * 2.2, 1.8, 2.5, shop);
-  box(6.6, 0.7, 0.3, wood, 0, 3.05, 2.5, shop);
-  box(7, 0.22, 5.6, paint(0x2b2140), 0, 3.5, 0, shop);
-  box(6.7, 0.12, 5.3, paint(0xdfe9ff), 0, 3.66, 0, shop);
-  box(6.4, 0.08, 5, paint(0x6b4027), 0, 0.05, 0, shop);
-  for (let i = 0; i < 13; i++) {
-    const strip = box(0.51, 0.06, 1.3, paint(i % 2 ? 0xfff6ea : 0xe88a24), -3.06 + i * 0.51, 2.62, 3.05, shop);
-    strip.rotation.x = 0.42;
+  box(6.7, 3.3, 5.2, using(WALLS[2], 1.4, 0.7), 0, 4.95, 0, shop); // the floor above
+  for (const x of [-1.8, 0, 1.8]) {
+    box(1.15, 1.7, 0.12, using(old, 1, 1), x, 5.2, 2.62, shop);
+    if (x) mesh(new THREE.PlaneGeometry(0.85, 1.35), windowLook, x, 5.2, 2.7, shop, false);
+    for (const q of [-0.28, 0, 0.28]) box(0.05, 1.5, 0.06, using(old, 0.2, 1), x + q, 5.2, 2.72, shop);
   }
-  box(1.1, 1, 2, wood, -1.85, 0.55, -0.7, shop);
-  box(1.25, 0.08, 2.15, paint(0xe9c79a), -1.85, 1.08, -0.7, shop);
-  const goods = new THREE.InstancedMesh(new THREE.BoxGeometry(0.24, 0.32, 0.24), paint(0xffffff, { roughness: 0.5 }), 72), tint = new THREE.Color();
-  for (let i = 0; i < 72; i++) {
-    dummy.position.set((i % 2 ? 1 : -1) * 2.8, 1 + Math.floor(i / 24) * 0.7, -2 + Math.floor((i % 24) / 2) * 0.35);
-    dummy.updateMatrix();
-    goods.setMatrixAt(i, dummy.matrix);
-    goods.setColorAt(i, tint.setHex([0xffb454, 0xfff0d8, 0xd98a34, 0xffffff, 0x8a5a30][(i * 7) % 5]));
+  box(6.9, 0.25, 5.5, brick, 0, 6.65, 0, shop);
+  box(6.4, 0.06, 5, using(teak, 3, 3, { roughness: 0.5 }), 0, 0.03, 0, shop);
+  box(6.7, 0.1, 5.2, wood, 0, 3.25, 0, shop);
+  box(6.5, 0.16, 0.5, using(stones, 1, 0.1), 0, 0.06, 2.75, shop);
+  const roller = mesh(new THREE.CylinderGeometry(0.28, 0.28, 5.9, 20), using(shutter, 6, 1, { metalness: 0.5, roughness: 0.5 }), 0, 2.98, 2.45, shop);
+  roller.rotation.z = Math.PI / 2;
+  box(5.9, 0.42, 0.06, using(shutter, 1.6, 0.25, { metalness: 0.5, roughness: 0.5 }), 0, 2.72, 2.62, shop);
+  const cloth = new THREE.PlaneGeometry(6.6, 1.7, 40, 8), folds = cloth.attributes.position;
+  for (let i = 0; i < folds.count; i++) { const x = folds.getX(i), y = folds.getY(i); folds.setZ(i, Math.sin(x * 4.4) * 0.05 * (0.85 - y) - Math.pow(0.85 - y, 2) * 0.05); }
+  cloth.computeVertexNormals();
+  const awning = mesh(cloth, new THREE.MeshStandardMaterial({ map: stripes(), roughness: 1, side: THREE.DoubleSide, emissive: 0x3a1604, emissiveIntensity: 0.6 }), 0, 3.02, 3.3, shop);
+  awning.rotation.x = -1.12;
+  box(1.2, 0.95, 2.1, wood, -1.75, 0.48, -0.5, shop);
+  box(1.35, 0.07, 2.25, using(stones, 0.4, 0.4, { roughness: 0.3 }), -1.75, 0.99, -0.5, shop);
+  // Jars, tins and sacks on the shelves
+  const tones = [0xb4471f, 0xd99a3b, 0xe8dcc0, 0x3c6b58, 0x7b2b2b, 0x8f9a8a, 0xc9742b];
+  const tinted = (m, i) => m.setColorAt(i, new THREE.Color(tones[Math.floor(random() * tones.length)]));
+  many(new THREE.CylinderGeometry(0.11, 0.11, 0.34, 14), paint(0xffffff, { roughness: 0.35, metalness: 0.3 }), 110, (d, i, m) => {
+    d.position.set((i % 2 ? 1 : -1) * between(2.72, 2.9), [0.75, 1.35, 1.95, 2.55][Math.floor(i / 2) % 4], -2.1 + Math.floor(i / 8) * 0.29 + between(-0.04, 0.04));
+    d.scale.set(between(0.75, 1.15), between(0.6, 1.1), between(0.75, 1.15));
+    tinted(m, i);
+  }, shop);
+  many(new THREE.SphereGeometry(0.1, 12, 10), paint(0xf08a24, { roughness: 0.55 }), 74, (d, i) => { // oranges in crates outside
+    const crate = i % 2, k = Math.floor(i / 2);
+    d.position.set((crate ? 2.35 : -2.4) + (k % 6 - 2.5) * 0.17 + between(-0.02, 0.02), 0.62 + (k > 24 ? 0.13 : 0), 3.2 + (Math.floor(k / 6) % 4) * 0.17);
+  }, shop);
+  for (const x of [-2.4, 2.35]) { const c = box(1.2, 0.55, 0.85, using(teak, 1, 0.5), x, 0.3, 3.45, shop); c.rotation.x = 0.06; }
+  many(new THREE.SphereGeometry(0.3, 16, 12), paint(0xb9a47c), 5, (d, i) => { d.position.set([2, 2.5, 2.2, -2.6, -2.3][i], [0.3, 0.3, 0.75, 0.3, 0.3][i], [1.6, 1.5, 1.4, 1.7, 1.2][i]); d.scale.set(1, 1.15, 0.85); }, shop);
+  const kettle = new THREE.Group();
+  kettle.position.set(-1.7, 1.03, 0.2);
+  shop.add(kettle);
+  const steel = paint(0xb8bcc0, { metalness: 0.9, roughness: 0.28 });
+  mesh(new THREE.LatheGeometry([[0, 0], [0.2, 0], [0.24, 0.1], [0.2, 0.26], [0.1, 0.34], [0, 0.36]].map(([x, y]) => new THREE.Vector2(x, y)), 24), steel, 0, 0, 0, kettle);
+  const spout = mesh(new THREE.CylinderGeometry(0.025, 0.05, 0.3, 10), steel, 0.27, 0.2, 0, kettle);
+  spout.rotation.z = -0.9;
+  const lampLook = lit(LAMP);
+  for (const [x, z] of [[-1.2, 1.6], [1.2, 1.6], [0, -1.2]]) {
+    box(0.015, 0.7, 0.015, paint(0x111111), x, 2.9, z, shop);
+    const shade = mesh(new THREE.ConeGeometry(0.22, 0.18, 20, 1, true), paint(0x21443d, { side: THREE.DoubleSide, metalness: 0.4, roughness: 0.4 }), x, 2.56, z, shop, false);
+    shade.castShadow = false;
+    mesh(new THREE.SphereGeometry(0.075, 14, 10), lampLook, x, 2.47, z, shop, false);
   }
-  shop.add(goods);
-  for (const [x, z] of [[-1.3, 1], [1.3, 0], [-1.3, -1.4]]) {
-    box(0.02, 0.7, 0.02, wood, x, 3.1, z, shop);
-    mesh(new THREE.SphereGeometry(0.15, 16, 12), lampLook, x, 2.7, z, shop);
-  }
-  const inside = new THREE.PointLight(WARM, 40, 13, 1.7), front = new THREE.PointLight(WARM, 60, 20, 1.7);
-  inside.position.set(0, 2.5, 0);
-  front.position.set(0, 2.2, 4.6);
-  world.add(inside, front);
-  const aura = glow(0xff9a3c, 15, 0, 2, -3.2), doorGlow = glow(0xffc070, 5, 0, 1.5, 2.2);
-  const sign = mesh(new THREE.PlaneGeometry(5.2, 1.05), lit(0xffffff, { transparent: true, depthWrite: false }), 0, 4.3, 2.6);
-  const signGlow = glow(0xffa040, 7, 0, 4.3, 2.4);
+  const sign = mesh(new THREE.PlaneGeometry(6.3, 1.15), new THREE.MeshStandardMaterial({ roughness: 0.6, emissive: 0xffffff, emissiveIntensity: 0.4 }), 0, 3.86, 2.8, shop);
+  sign.rotation.x = 0.1;
+  box(6.5, 1.32, 0.08, wood, 0, 3.86, 2.7, shop).rotation.x = 0.1;
+  const aura = glow(WARM, 9, 0, 1.7, -0.5, world, 0.3);
 
-  // Sales valley: one tower a week, and a red outline where sales used to be
-  const valley = new THREE.Group();
-  valley.position.set(0, 0, -15);
+  // SALES, in five heavy letters. They stand if sales did not fall.
+  const LETTER = narrow ? 1.6 : 1.85, letterLook = paint(0xe9e4d8, { roughness: 0.5 }), letterSide = paint(0x8a3a10, { roughness: 0.6 });
+  const FALL = [-0.2, -0.27, -0.36, -0.5, -1.5]; // they topple like dominoes: each leans on the next, the last lies flat
+  const total = [..."SALES"].reduce((sum, ch) => sum + GLYPHS[ch][0] + 0.03, 0) * LETTER;
+  let pen = narrow ? -total / 2 - 0.4 : -7.1;
+  const letters = [..."SALES"].map((ch, i) => {
+    const [width, path] = GLYPHS[ch], shape = new THREE.ShapePath();
+    for (const [op, ...n] of path) { if (op === "M") shape.moveTo(...n); else if (op === "L") shape.lineTo(...n); else if (op === "Q") shape.quadraticCurveTo(...n); else shape.bezierCurveTo(...n); }
+    const solid = new THREE.ExtrudeGeometry(shape.toShapes(), { depth: 0.2, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 2, curveSegments: 8 });
+    solid.translate(-width / 2, 0, -0.1);
+    const g = new THREE.Group();
+    g.position.set(pen + (width * LETTER) / 2, 0.03, narrow ? 6 : 4.4);
+    g.rotation.order = "ZXY";
+    g.scale.setScalar(LETTER);
+    pen += (width + 0.03) * LETTER;
+    world.add(g);
+    mesh(solid, [letterLook, letterSide], 0, 0, 0, g);
+    return { g, width: width * LETTER, angle: 0, speed: 0, hit: 9, x: g.position.x };
+  });
+  const puffs = letters.map(() => Array.from({ length: 3 }, () => glow(0xb9a78a, 1, 0, 0, 0, world, 0)));
+
+  // Sales valley: a stack of coins for every week, and thin rings where the missing coins should be
+  const coinShape = new THREE.CylinderGeometry(1, 1, 1, 40), coinLook = new THREE.MeshStandardMaterial({ color: 0xffb648, metalness: 1, roughness: 0.36, envMapIntensity: 3 });
+  const valley = new THREE.Group(), ringLook = lit(0xffffff, { transparent: true, opacity: 0.5 });
+  valley.position.set(0, 0, -14);
   world.add(valley);
-  const valleyLight = new THREE.PointLight(LOSS, 0, 16, 1.6);
-  valleyLight.position.set(1.5, 2.6, -12);
-  world.add(valleyLight);
-  let towers = [];
+  const valleyLight = new THREE.SpotLight(0xffd3a0, 0, 18, 0.75, 0.8, 1.4);
+  valleyLight.position.set(-2.5, 6.4, -8.2);
+  valleyLight.target.position.set(0, 0.8, -14);
+  world.add(valleyLight, valleyLight.target);
+  const THICK = 0.085;
+  let stacks = [], pile = null, rings = null;
 
-  // Lost customers, frozen
-  const shape = [[0, 0], [0.5, 0], [0.47, 0.35], [0.36, 0.8], [0.3, 1.08], [0.13, 1.2], [0.13, 1.24], [0.27, 1.36], [0.3, 1.52], [0.23, 1.7], [0, 1.78]];
-  const figure = new THREE.LatheGeometry(new THREE.SplineCurve(shape.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(44).map((p) => p.setX(Math.max(0, p.x))), 40), rock = new THREE.IcosahedronGeometry(1, 1);
-  const corners = rock.attributes.position;
-  for (let i = 0; i < corners.count; i++) { // the same corner always moves the same way, so the ice stays closed
-    const x = corners.getX(i), y = corners.getY(i), z = corners.getZ(i), k = 1 + 0.13 * Math.sin(x * 9 + y * 13 + z * 7);
-    corners.setXYZ(i, x * k, y * k, z * k);
-  }
-  rock.computeVertexNormals();
-  const seams = new THREE.EdgesGeometry(rock, 8);
-  const PLACES = [[-1.55, -27], [1.55, -27.4], [-3.1, -28.8], [3.1, -29.2], [-1.6, -31], [1.7, -31.4], [-3.2, -33.4], [3.3, -33.8]];
+  // Lost customers: people wrapped in shawls, inside clear blocks of ice
+  const spirit = () => new THREE.ShaderMaterial({ uniforms: { warm: { value: 0 }, time: { value: 0 } },
+    vertexShader: "varying vec3 n, v, p; void main() { p = position; vec4 m = modelViewMatrix * vec4(position, 1.0); v = -m.xyz; n = normalMatrix * normal; gl_Position = projectionMatrix * m; }",
+    fragmentShader: `uniform float warm, time; varying vec3 n, v, p;
+      void main() {
+        vec3 N = normalize(n);
+        float edge = pow(1.0 - abs(dot(N, normalize(v))), 1.7), top = max(0.0, dot(N, normalize(vec3(-0.4, 0.7, 0.6))));
+        vec3 cold = mix(vec3(0.09, 0.2, 0.27), vec3(0.75, 1.15, 1.3), edge * 0.8 + top * 0.35);
+        vec3 alive = mix(vec3(0.42, 0.13, 0.02), vec3(1.5, 0.86, 0.36), edge * 0.7 + top * 0.65) * (1.0 + 0.12 * sin(time * 2.0 + p.y * 3.0));
+        gl_FragColor = vec4(mix(cold, alive, warm), 1.0);
+      }` });
+  const person = (k) => { // a shawl from head to foot, with folds, a face in shadow and one shoulder lower
+    const g = new THREE.SphereGeometry(1, 56, 64), a = g.attributes.position;
+    const wide = [[0, 0.34], [0.05, 0.37], [0.4, 0.3], [0.7, 0.32], [0.76, 0.3], [0.815, 0.17], [0.85, 0.135], [0.9, 0.145], [0.96, 0.115], [1, 0]];
+    for (let i = 0; i < a.count; i++) {
+      const x = a.getX(i), z = a.getZ(i), up = Math.acos(clamp(a.getY(i), -1, 1)), h = 1 - up / Math.PI, turn = Math.atan2(z, x);
+      let j = 1;
+      while (wide[j][0] < h && j < wide.length - 1) j++;
+      const [h0, r0] = wide[j - 1], [h1, r1] = wide[j];
+      let r = r0 + (r1 - r0) * smooth(clamp((h - h0) / (h1 - h0)));
+      const body = clamp((0.78 - h) * 6) * clamp(h * 12 + 0.3);
+      r += body * (Math.sin(turn * 9 + h * 5 + k) * 0.018 + Math.sin(turn * 4 - h * 9 + k * 2) * 0.02);
+      if (h > 0.84 && h < 0.97) r -= Math.pow(Math.max(0, Math.sin(turn)), 5) * 0.05; // the face, set back in the shawl
+      const flat = h > 0.8 ? 1 : 0.72;
+      a.setXYZ(i, Math.cos(turn) * r * (h > 0.8 ? 1 : 1.12) * (h === 0 || h === 1 ? 0 : 1), h * 1.72 + Math.cos(turn) * body * h * 0.05, Math.sin(turn) * r * flat + (h > 0.8 ? 0.03 : 0));
+    }
+    g.computeVertexNormals();
+    return g;
+  };
+  const slab = (k) => { // roughly cut ice, 2.1 tall
+    const g = new THREE.BoxGeometry(1.25, 2.15, 1.05, 7, 11, 6), a = g.attributes.position;
+    for (let i = 0; i < a.count; i++) {
+      const x = a.getX(i), y = a.getY(i), z = a.getZ(i), n = Math.sin(x * 5 + y * 3.1 + k) * Math.cos(z * 4.7 - y * 2.3 + k * 2) * 0.055 + Math.sin(y * 7 + x * 8 + z * 6 + k) * 0.022, lean = 1 - Math.max(0, y) * 0.09;
+      const corner = Math.pow(Math.abs(x / 0.625), 8) * Math.pow(Math.abs(z / 0.525), 8) * 0.09;
+      a.setXYZ(i, x * lean * (1 + n - corner), y + (Math.abs(y) > 1 ? n * 1.4 : 0), z * lean * (1 + n - corner));
+    }
+    g.computeVertexNormals();
+    return g;
+  };
+  const PLACES = [[-1.5, -26.4], [1.55, -26.9], [-3, -28.6], [3.05, -29], [-1.55, -30.9], [1.6, -31.4], [-3.1, -33.2], [3.1, -33.7]];
   const ghosts = PLACES.map(([x, z], i) => {
     const group = new THREE.Group();
-    group.position.set(x, 0.15 + i * 0.09, z);
+    group.position.set(x, 0, z);
+    group.rotation.y = -x * 0.12 + Math.sin(i * 4) * 0.2;
     world.add(group);
-    const look = paint(ICE, { emissive: 0x2a6f9f, emissiveIntensity: 0.6, transparent: true, opacity: 0.85 });
-    mesh(figure, look, 0, 0, 0, group);
-    for (const side of [-1, 1]) mesh(new THREE.SphereGeometry(0.035, 8, 6), lit(0x061022), side * 0.1, 1.53, 0.27, group);
-    const ice = mesh(rock, new THREE.MeshPhysicalMaterial({ color: 0xbfeaff, emissive: 0x0c3a5c, transparent: true, opacity: 0.42, roughness: 0.08, metalness: 0.1,
-      clearcoat: 1, flatShading: true, depthWrite: false, side: THREE.DoubleSide }), 0, 0.98, 0, group);
-    ice.rotation.y = i * 1.3;
+    const look = spirit(), body = mesh(person(i * 1.7), look, 0, 0.12, 0, group, false);
+    body.scale.setScalar(0.94 + (i % 3) * 0.05);
+    const clear = { color: 0xeaf7fb, roughness: 0.1, metalness: 0, transparent: true, side: THREE.FrontSide, envMapIntensity: 2.4 };
+    const ice = mesh(slab(i * 2.3), phone ? new THREE.MeshPhysicalMaterial({ ...clear, opacity: 0.28, clearcoat: 1, depthWrite: false })
+      : new THREE.MeshPhysicalMaterial({ ...clear, transmission: 1, thickness: 0.7, ior: 1.24, attenuationColor: new THREE.Color(0x8fcbe0), attenuationDistance: 5, specularIntensity: 1, emissive: 0x24505f, emissiveIntensity: 0.55 }), 0, 1.09, 0, group, false);
     ice.renderOrder = 3;
-    const cracks = new THREE.LineSegments(seams, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
-    ice.add(cracks);
-    const light = glow(ICE, 3, 0, 1, -0.3, group);
+    ice.layers.set(1);
+    const cracks = new THREE.LineSegments(fracture(i), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
+    cracks.layers.set(1);
+    cracks.renderOrder = 4;
+    group.add(cracks);
+    const light = glow(ICE, 2.6, 0, 1, -0.6, group, 0.2), pool = glow(WARM, 2, 0, 0.1, 0.4, group, 0);
     const label = document.createElement("div");
     label.className = "ghost-label";
     host.append(label);
-    return { group, look, ice, cracks, light, label, i, warm: 0, here: 0, chips: Array.from({ length: 5 }, (_, k) => [i * 1.7 + k * 1.26, 1 + (k % 3) * 0.5, 0.3 + k * 0.35]) };
+    return { group, look, body, ice, cracks, light, pool, label, i, warm: 0, here: 0 };
   });
-  const chips = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.1, 0), lit(0xc9f0ff, { transparent: true, opacity: 0.8 }), 40);
-  chips.frustumCulled = false;
-  world.add(chips);
-  const iceLight = new THREE.PointLight(ICE, 0, 22, 1.5);
-  iceLight.position.set(0, 4.5, -25.5);
-  world.add(iceLight);
+  const shards = many(new THREE.TetrahedronGeometry(0.09), new THREE.MeshPhysicalMaterial({ color: 0xdff4fb, roughness: 0.1, transparent: true, opacity: 0.55, clearcoat: 1 }), 72, (d) => d.scale.setScalar(0.0001));
+  shards.castShadow = false;
+  const iceLight = new THREE.SpotLight(0xbfe6f2, 0, 24, 0.8, 0.9, 1.3), iceBack = new THREE.PointLight(ICE, 0, 16, 1.5);
+  iceLight.position.set(-3.5, 7.5, -21.5);
+  iceLight.target.position.set(0, 0.5, -29.5);
+  iceBack.position.set(0, 2.6, -35);
+  world.add(iceLight, iceLight.target, iceBack);
 
-  // The other two leaks: a discount that burns money, and a week with one dark day
+  // The other two leaks: a discount poster that burns money, and a week of lanterns with one dark night
   const tag = new THREE.Group();
-  tag.position.set(-14.5, 0, -21);
+  tag.position.set(-13, 0, -21);
   tag.rotation.y = 0.85;
   world.add(tag);
-  const tagLook = paint(LOSS, { emissive: LOSS, emissiveIntensity: 0.7 });
-  box(3, 1.7, 0.18, tagLook, 0, 2.1, 0, tag);
-  mesh(new THREE.PlaneGeometry(2.7, 1.4), lit(0xffffff, { transparent: true, map: words("SALE", "#fff4e4") }), 0, 2.1, 0.11, tag);
-  box(0.12, 1.4, 0.12, wood, 0, 0.6, 0, tag);
-  const tagGlow = glow(LOSS, 7, 0, 2, -0.4, tag);
+  const poster = paint(0xffffff, { map: signboard("سیل", "#8f2c08", 1.6, "SALE"), emissive: 0xff7a2a, emissiveIntensity: 0.05, side: THREE.DoubleSide });
+  mesh(new THREE.PlaneGeometry(3.4, 2.1), poster, 0, 2.3, 0.08, tag);
+  box(3.6, 2.3, 0.1, wood, 0, 2.3, 0, tag);
+  for (const x of [-1.3, 1.3]) box(0.12, 1.3, 0.12, wood, x, 0.6, 0, tag);
+  const tagGlow = glow(WARM, 6, 0, 2.2, 0.5, tag, 0.2), sideLights = [-10.5, 10.5].map((x) => { const l = new THREE.PointLight(WARM, 0, 14, 1.6); l.position.set(x, 3.6, -18); world.add(l); return l; });
   const days = new THREE.Group();
-  days.position.set(14.5, 0, -21);
+  days.position.set(13, 0, -21);
   days.rotation.y = -0.85;
   world.add(days);
+  box(6, 0.05, 0.05, paint(0x111111), 0, 3, 0, days);
   const posts = Array.from({ length: 7 }, (_, i) => {
-    const x = (i - 3) * 0.75, look = lit(WARM);
-    box(0.09, 1.7, 0.09, wood, x, 0.85, 0, days);
-    return { look, bulb: mesh(new THREE.SphereGeometry(0.22, 16, 12), look, x, 1.85, 0, days), light: glow(WARM, 1.7, x, 1.85, 0.1, days) };
+    const x = (i - 3) * 0.8, look = lit(WARM), y = 2 + (i % 2) * 0.2;
+    box(0.012, 3 - y, 0.012, paint(0x111111), x, (3 + y) / 2, 0, days);
+    mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.36, 6), look, x, y - 0.1, 0, days, false);
+    for (const q of [0.12, -0.32]) mesh(new THREE.CylinderGeometry(0.19, 0.17, 0.06, 6), paint(0x1c1a17, { metalness: 0.7, roughness: 0.4 }), x, y + q, 0, days);
+    return { look, light: glow(WARM, 1.7, x, y - 0.1, 0.1, days, 0.5) };
   });
-  const marks = Object.fromEntries([["tag", tag, 3.4], ["days", days, 2.7], ["shop", shop, 4.95], ["sales", valley, 3.9]].map(([id, group, top]) => {
+  const marks = Object.fromEntries([["tag", tag, 3.7], ["days", days, 3.3], ["sales", valley, 3.7]].map(([id, group, top]) => {
     const label = document.createElement("div");
     label.className = "leak-label";
     host.append(label);
     return [id, { group, top, label }];
   }));
 
-  // The owner's gate
-  const gate = new THREE.Group(), stone = paint(0x2a3768);
+  // The owner's gate: a Mughal arch with two heavy studded doors
+  const gate = new THREE.Group(), stoneLook = using(plaster("#7d6a55"), 0.3, 0.3);
   gate.position.set(0, 0, -47);
   world.add(gate);
+  const arch = (w, foot, tip) => { // a pointed arch, w wide on each side of the middle
+    const s = new THREE.Path();
+    s.moveTo(-w, 0); s.lineTo(-w, foot);
+    s.bezierCurveTo(-w, foot + (tip - foot) * 0.55, -w * 0.5, tip - 0.35, 0, tip);
+    s.bezierCurveTo(w * 0.5, tip - 0.35, w, foot + (tip - foot) * 0.55, w, foot);
+    s.lineTo(w, 0);
+    return s;
+  };
+  const wallShape = (w, h, hole) => { const s = new THREE.Shape([[-w, 0], [w, 0], [w, h], [-w, h]].map(([x, y]) => new THREE.Vector2(x, y))); s.holes.push(hole); return s; };
+  mesh(new THREE.ExtrudeGeometry(wallShape(4.4, 8, arch(2.7, 3.6, 6.5)), { depth: 0.7, bevelEnabled: false, curveSegments: 24 }), stoneLook, 0, 0, 0, gate);
+  mesh(new THREE.ExtrudeGeometry(wallShape(2.8, 6.6, arch(2.05, 2.9, 5.1)), { depth: 0.6, bevelEnabled: false, curveSegments: 24 }), stoneLook, 0, 0, -0.55, gate);
   for (const side of [-1, 1]) {
-    box(1, 5.4, 1, stone, side * 2.5, 2.7, 0, gate);
-    box(1.3, 0.3, 1.3, stone, side * 2.5, 5.5, 0, gate);
+    mesh(new THREE.CylinderGeometry(0.62, 0.7, 9, 8), stoneLook, side * 4.7, 4.5, 0.3, gate);
+    mesh(new THREE.SphereGeometry(0.72, 24, 16, 0, 6.3, 0, 1.75), paint(0xd8d2c2, { roughness: 0.6 }), side * 4.7, 9.15, 0.3, gate).scale.y = 1.25;
+    mesh(new THREE.ConeGeometry(0.06, 0.6, 8), paint(0xffb648, { metalness: 1, roughness: 0.3 }), side * 4.7, 10.25, 0.3, gate);
   }
-  box(6.2, 0.75, 1, stone, 0, 5.2, 0, gate);
-  const rim = lit(WARM);
-  for (const side of [-1, 1]) box(0.07, 4.8, 0.07, rim, side * 1.95, 2.4, 0.52, gate);
-  box(3.95, 0.07, 0.07, rim, 0, 4.8, 0.52, gate);
-  const doorLook = paint(0x1b2550, { metalness: 0.5, roughness: 0.4 });
+  many(new THREE.BoxGeometry(0.55, 0.62, 0.7), stoneLook, 9, (d, i) => d.position.set((i - 4) * 0.98, 8.3, 0.35), gate);
+  many(new THREE.OctahedronGeometry(0.085), paint(0xe0c79a, { roughness: 0.6 }), 44, (d, i) => { // inlay around the arch
+    const p = arch(2.92, 3.65, 6.78).getSpacedPoints(43)[i]; d.position.set(p.x, Math.max(0.15, p.y), 0.72); d.scale.set(1, 1, 0.3);
+  }, gate);
+  const doorArch = new THREE.Shape(arch(2.05, 2.9, 5.1).getPoints(24)), doorWood = using(teak, 0.55, 0.3, { roughness: 0.6 });
+  const half = (side) => { const pts = doorArch.getPoints().filter((p) => p.x * side >= -0.001); pts.push(new THREE.Vector2(0, 0), new THREE.Vector2(0, 5.1)); pts.sort((a, b) => 0); return new THREE.Shape(side < 0 ? [...pts.filter((p) => p.x < -0.001), new THREE.Vector2(-0.01, 5.08), new THREE.Vector2(-0.01, 0)] : [new THREE.Vector2(0.01, 0), new THREE.Vector2(0.01, 5.08), ...pts.filter((p) => p.x > 0.001)]); };
+  const brass = paint(0xd9a24a, { metalness: 1, roughness: 0.32, envMapIntensity: 2.5 });
   const doors = [-1, 1].map((side) => {
     const hinge = new THREE.Group();
-    hinge.position.set(side * 1.95, 0, 0.2);
+    hinge.position.set(side * 2.05, 0, -0.2);
     gate.add(hinge);
-    box(1.93, 4.75, 0.16, doorLook, -side * 0.97, 2.4, 0, hinge);
-    for (const y of [1.2, 2.4, 3.6]) box(1.5, 0.06, 0.05, rim, -side * 0.97, y, 0.1, hinge);
+    mesh(new THREE.ExtrudeGeometry(half(side), { depth: 0.14, bevelEnabled: false }), doorWood, -side * 2.05, 0, 0, hinge);
+    many(new THREE.SphereGeometry(0.055, 10, 8), brass, 28, (d, i) => { d.position.set(-side * 2.05 + side * (0.3 + (i % 4) * 0.45), 0.45 + Math.floor(i / 4) * 0.5, 0.15); d.scale.z = 0.6; }, hinge);
+    const knock = mesh(new THREE.TorusGeometry(0.16, 0.03, 10, 28), brass, -side * 2.05 + side * 0.28, 1.72, 0.2, hinge);
+    knock.rotation.x = 0.15;
     return hinge;
   });
-  const lock = mesh(new THREE.TorusGeometry(0.42, 0.07, 12, 40), rim, 0, 2.4, 0.42, gate);
-  const beyond = glow(DONE, 13, 0, 2.6, -1.4, gate), gateGlow = glow(WARM, 9, 0, 2.6, 0.8, gate);
-  const plaque = mesh(new THREE.PlaneGeometry(2.2, 0.55), lit(0xffffff, { transparent: true, map: words("OWNER ONLY", "#ffe6c4") }), 0, 5.2, 0.53, gate);
-  const gateLight = new THREE.PointLight(WARM, 0, 18, 1.5);
-  gateLight.position.set(0, 3, -43.5);
-  world.add(gateLight);
+  const seam = mesh(new THREE.PlaneGeometry(0.06, 5), lit(WARM, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), 0, 2.5, -0.02, gate, false);
+  const beyond = glow(0xffe2b4, 11, 0, 2.4, -2.2, gate, 0), gateLight = new THREE.PointLight(0xffd2a0, 0, 20, 1.5), beyondLight = new THREE.SpotLight(0xffdca8, 0, 30, 0.7, 0.9, 1.2);
+  gateLight.position.set(0, 4.4, -41.5);
+  beyondLight.position.set(0, 2.8, -51);
+  beyondLight.target.position.set(0, 0.5, -38);
+  world.add(gateLight, beyondLight, beyondLight.target);
+  const torches = [-1, 1].map((side) => {
+    const x = side * 3.55;
+    mesh(new THREE.ConeGeometry(0.16, 0.5, 10), brass, x, 2.3, 0.95, gate).rotation.x = Math.PI;
+    return [glow(0xff8a2a, 1.3, x, 2.8, 1, gate, 0.9), glow(0xffd9a0, 0.6, x, 2.7, 1, gate, 1)];
+  });
 
-  // Snow, rain, embers from the missing sales, and the coins when an offer is kept
-  const snow = points(phone ? 260 : 620, 0xe5f1ff, 0.07, true, () => [(Math.random() - 0.5) * 26, Math.random() * 11, (Math.random() - 0.5) * 30]);
-  const embers = points(70, 0xffa040, 0.09, true, () => [Math.random(), Math.random(), Math.random()]);
-  world.add(snow.cloud, embers.cloud);
-  const DROPS = 420, drops = new Float32Array(DROPS * 6), wetSeeds = Array.from({ length: DROPS }, () => [(Math.random() - 0.5) * 18, Math.random() * 10, Math.random() * 16]);
-  const rain = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(drops, 3)),
-    new THREE.LineBasicMaterial({ color: 0x9dbcff, transparent: true, opacity: 0 }));
+  // The agent's torch
+  const torch = new THREE.SpotLight(0xf2fbff, 0, 26, 0.2, 0.5, 1.1), aim = new THREE.Vector3(0, 1, -10);
+  const coneShape = new THREE.ConeGeometry(1, 1, 40, 1, true);
+  coneShape.translate(0, -0.5, 0);
+  coneShape.rotateX(-Math.PI / 2);
+  const cone = mesh(coneShape, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { power: { value: 0 } },
+    vertexShader: "varying float along; varying vec3 n, v; void main() { along = clamp(position.z, 0.0, 1.0); vec4 m = modelViewMatrix * vec4(position, 1.0); v = -m.xyz; n = normalMatrix * normal; gl_Position = projectionMatrix * m; }",
+    fragmentShader: "uniform float power; varying float along; varying vec3 n, v; void main() { float soft = pow(abs(dot(normalize(n), normalize(v))), 1.5); gl_FragColor = vec4(vec3(0.85, 0.95, 1.0) * soft * (1.0 - along) * (1.0 - along) * power, 1.0); }" }), 0, 0, 0, world, false);
+  cone.layers.set(1);
+  world.add(torch, torch.target);
+
+  // Dust in the light, steam, rain and money
+  const motes = points(phone ? 160 : 420, 0xffe2bd, 0.035, () => [between(-9, 9), between(0.1, 6.5), between(-15, 15)]);
+  const steam = Array.from({ length: 7 }, (_, i) => { const s = glow(0xffe6cc, 0.5, 0, 0, 0, shop, 0); s.userData.k = i / 7; return s; });
+  const mist = Array.from({ length: phone ? 7 : 14 }, (_, i) => { const m = glow(0x8fb0bd, 1, 0, 0, 0, world, 0); m.scale.set(11 + (i % 4) * 3, 2.6, 1); m.userData = { x: (i * 7.3) % 22, z: 5 - i * 3.8, y: 0.35 + (i % 3) * 0.3 }; return m; });
+  const DROPS = phone ? 260 : 620, drops = new Float32Array(DROPS * 6), wetSeeds = Array.from({ length: DROPS }, () => [between(-9, 9), random() * 10, between(0, 17)]);
+  const rain = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(drops, 3)), new THREE.LineBasicMaterial({ color: 0xb9d3de, transparent: true, opacity: 0 }));
   rain.frustumCulled = false;
+  rain.layers.set(1);
   world.add(rain);
-  const coins = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 18), paint(0xffc04d, { emissive: 0x8a5200, metalness: 0.8, roughness: 0.3 }), 140);
-  const coinSeeds = Array.from({ length: 140 }, () => [Math.random() * 6.28, Math.random(), Math.random(), Math.random() * 6]);
-  coins.frustumCulled = false;
-  world.add(coins);
-  const stream = new THREE.InstancedMesh(coins.geometry, coins.material, phone ? 90 : 170);
-  const streamSeeds = Array.from({ length: stream.count }, () => [Math.random(), Math.random() - 0.5, Math.random(), Math.random() * 6]);
-  stream.frustumCulled = false;
-  world.add(stream);
-  const scanner = mesh(new THREE.TorusGeometry(2.6, 0.03, 8, 90), lit(0xffffff, { transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-  scanner.rotation.x = Math.PI / 2;
+  const loose = (count) => { const m = many(coinShape, coinLook, count, (d) => d.scale.setScalar(0.0001)); return { m, seeds: Array.from({ length: count }, () => [random(), random(), random(), random() * 6.28]) }; };
+  const stream = loose(phone ? 80 : 150), burst = loose(130), dropping = loose(24);
+
+  // Picture: a soft glow around bright things, then film colour
+  const composer = new THREE.EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: phone ? 2 : 4 }));
+  const bloom = new THREE.UnrealBloomPass(new THREE.Vector2(4, 4), 0.34, 0.65, 0.95);
+  composer.addPass(new THREE.RenderPass(world, camera));
+  composer.addPass(bloom);
+  composer.addPass(new THREE.OutputPass());
 
   // Everything that changes
-  const eye = new THREE.Vector3(9, 15, 34), look = new THREE.Vector3(0, 2, 0), toEye = new THREE.Vector3(), toLook = new THREE.Vector3(), spot = new THREE.Vector3();
-  let opened = null, wet = 0, scan = 0, open = 0, wait = 0, off = 0, seenBurst = 0, burstAge = 9, mx = 0, my = 0, px = 0, py = 0, bright = 0, begun = null, flow = 0;
+  const eye = V(narrow ? 1 : 2, narrow ? 5 : 3.4, narrow ? 27 : 23), look = V(-2, 1.6, 2), toEye = V(), toLook = V(), spot = V();
+  let opened = null, wet = 0, scan = 0, open = 0, wait = 0, off = 0, flow = 0, bright = 0, seenBurst = 0, burstAge = 9, mx = 0, my = 0, px = 0, py = 0, begun = null, shake = 0, up = 0;
   addEventListener("pointermove", (e) => { mx = e.clientX / innerWidth - 0.5; my = e.clientY / innerHeight - 0.5; });
   const ease = (from, to, speed, dt) => still ? to : from + (to - from) * (1 - Math.exp(-speed * dt));
-  const colour = new THREE.Color(), cold = new THREE.Color(0x2a6f9f), hot = new THREE.Color(0xff9a35), pale = new THREE.Color(ICE), gold = new THREE.Color(0xffd58a);
+  const colour = new THREE.Color(), cold = new THREE.Color(ICE), hot = new THREE.Color(WARM);
 
   function build(s) {
     opened = s.name;
     sign.material.map?.dispose();
-    sign.material.map = words(s.title.toUpperCase(), "#fff3e0", "#ff9a2e");
+    sign.material.map = sign.material.emissiveMap = signboard(URDU[s.name] || s.title, "#0f3b3a", 5.5, s.title);
     sign.material.needsUpdate = true;
-    for (const t of towers) valley.remove(t.group);
-    const gap = Math.min(1, 7.6 / s.weeks.length), top = Math.max(...s.weeks);
-    towers = s.weeks.map((sales, i) => {
-      const group = new THREE.Group(), high = (3.3 * sales) / top, miss = (3.3 * Math.max(0, s.normal - sales)) / top, bad = miss > high * 0.06;
-      group.position.set((i - (s.weeks.length - 1) / 2) * gap, 0, 0);
-      valley.add(group);
-      box(gap * 0.68, high, gap * 0.68, paint(bad ? 0xffa53a : 0xe4edff, { emissive: bad ? 0xc25e08 : 0x4a69ad, emissiveIntensity: 0.7, roughness: 0.35 }), 0, high / 2 + 0.05, 0, group);
-      if (bad) box(gap * 0.68, miss, gap * 0.68, lit(LOSS, { transparent: true, opacity: 0.16, depthWrite: false }), 0, high + miss / 2 + 0.05, 0, group);
-      return { group, bad, x: group.position.x, high, miss };
-    });
-    valley.userData.up = still ? 1 : 0;
+    for (const old of [pile, rings]) if (old) { valley.remove(old); old.dispose(); }
+    const n = s.weeks.length, gap = Math.min(0.8, 5.6 / n), top = Math.max(...s.weeks), full = 38, r = gap * 0.4;
+    stacks = s.weeks.map((sales, i) => ({ x: (i - (n - 1) / 2) * gap, z: Math.sin(i * 2.1) * 0.12, coins: Math.round((full * sales) / top), miss: Math.max(0, Math.round((full * (s.normal - sales)) / top)) }));
+    stacks.forEach((k) => { k.bad = k.miss > k.coins * 0.06; });
+    const coins = stacks.flatMap((k, i) => Array.from({ length: k.coins }, (_, j) => [i, j])), gone = stacks.flatMap((k, i) => k.bad ? Array.from({ length: Math.ceil(k.miss / 2) }, (_, j) => [i, k.coins + j * 2 + 1]) : []);
+    pile = many(coinShape, coinLook, coins.length, (d, c) => { d.position.set(0, -9, 0); }, valley);
+    pile.userData = coins.map(([i, j]) => ({ i, j, x: stacks[i].x + between(-0.018, 0.018), z: stacks[i].z + between(-0.018, 0.018), turn: between(0, 6), r }));
+    rings = many(new THREE.TorusGeometry(1, 0.025, 6, 48), ringLook, Math.max(1, gone.length), (d, c) => {
+      const [i, j] = gone[c] || [0, -99]; d.position.set(stacks[i].x, j * THICK, stacks[i].z); d.rotation.x = Math.PI / 2; d.scale.setScalar(r); }, valley);
+    rings.castShadow = rings.receiveShadow = false;
+    valley.userData.r = r;
+    up = still ? 1 : 0;
+    letters.forEach((l) => { l.angle = still && s.normal ? 1 : 0; l.speed = 0; l.hit = 9; });
+    begun = null;
   }
 
-  function target(s, t) {
+  function target(s) {
     const { into, out } = window.flight, story = document.getElementById("story");
     const live = s.view && story.offsetHeight && story.getBoundingClientRect().top < innerHeight * 0.75;
+    const mix = ([a, b], [c, d], k) => { toEye.set(...a).lerp(spot.set(...c), k); toLook.set(...b).lerp(spot.set(...d), k); };
     if (live) mix(VIEWS[s.view], VIEWS[s.view], 0);
     else if (out > 0) mix(VIEWS.inside, VIEWS.sales, smooth(out));
     else mix(VIEWS.hero, VIEWS.inside, smooth(into));
-    if (!still && !live && into < 0.5) toEye.x += Math.sin(t * 0.22) * 1.6 * (1 - into * 2);
-    if (!still && live) { toEye.x += Math.sin(t * 0.25) * 0.35; toEye.y += Math.sin(t * 0.33) * 0.12; }
     return { live, into };
   }
-  function mix([a, b], [c, d], k) {
-    toEye.set(...a).lerp(spot.set(...c), k);
-    toLook.set(...b).lerp(spot.set(...d), k);
+
+  // Letters fall one after another, bounce once, shake the camera and raise dust
+  function drawLetters(s, dt, age) {
+    letters.forEach((l, i) => {
+      const down = s.normal > 0 && i >= (s.raised || 0), start = 2.2 + i * 0.16;
+      if (still) l.angle = down ? 1 : 0;
+      else if (down && age > start) {
+        l.speed += (1.2 + l.angle * 9) * dt;
+        l.angle += l.speed * dt;
+        if (l.angle >= 1) { l.angle = 1; if (l.speed > 1.2) { if (l.hit > 5) { l.hit = 0; shake = 1; } l.speed *= -0.22; } else l.speed = 0; }
+      } else if (!down) { l.angle = ease(l.angle, 0, 1.5, dt); l.speed = 0; }
+      const lean = FALL[i] * l.angle, slide = l.angle * l.angle;
+      l.g.rotation.set(-0.05 * l.angle, 0, lean);
+      l.g.position.x = l.x + slide * (narrow ? -0.12 : 0.1) * i;
+      l.g.position.y = 0.03 + Math.abs(Math.sin(lean)) * l.width * 0.5;
+      l.hit += dt;
+      puffs[i].forEach((p, j) => {
+        p.position.set(l.x + (j - 1) * 0.7 * (1 + l.hit), 0.25 + l.hit * 0.25, l.g.position.z + 0.3);
+        p.scale.set(1 + l.hit * 2.6, 0.7 + l.hit * 1.1, 1);
+        p.material.opacity = l.hit < 1.8 ? 0.22 * (1 - l.hit / 1.8) : 0;
+      });
+    });
+    letterLook.emissive.setHex(0xff8a2a);
+    letterLook.emissiveIntensity = 0.05;
   }
+
+  function put(m, i, x, y, z, a, b, c, r, h) { dummy.position.set(x, y, z); dummy.rotation.set(a, b, c); dummy.scale.set(r, h, r); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); }
 
   function frame(now, dt) {
     const s = window.scene, t = still ? 2 : now;
     if (!s?.name) return;
     if (s.name !== opened) build(s);
-    if (begun === null || !document.body.classList.contains("ready")) { begun = now; if (!still) { camera.position.copy(eye); camera.lookAt(look); renderer.render(world, camera); return announce(); } }
+    const waiting = !document.body.classList.contains("ready");
+    if (begun === null || waiting) begun = now;
+    const age = now - begun;
 
-    // Camera. Long trips between places rise a little, so it flies over what is in the way.
-    const { live, into } = target(s, t), arrive = still ? 1 : Math.min(1, (now - begun) / 4);
-    const speed = live ? 1.15 : arrive < 1 ? 1.1 : 6, trip = eye.distanceTo(toEye);
-    if (live) toEye.y += Math.min(2.6, Math.max(0, trip - 2) * 0.22);
-    for (const k of ["x", "y", "z"]) { eye[k] = ease(eye[k], toEye[k], speed, dt); look[k] = ease(look[k], toLook[k], speed * 1.15, dt); }
-    px = ease(px, mx, 3, dt);
-    py = ease(py, my, 3, dt);
-    camera.position.set(eye.x + px * 1.1, eye.y - py * 0.6, eye.z);
+    // Camera, carried by hand: it breathes a little and never stops dead
+    const { live, into } = target(s), arrive = still ? 1 : Math.min(1, age / 4), speed = live ? 1.25 : arrive < 1 ? 0.9 : 6, trip = eye.distanceTo(toEye);
+    if (!waiting || still) for (const k of ["x", "y", "z"]) { eye[k] = ease(eye[k], toEye[k], speed, dt); look[k] = ease(look[k], toLook[k], speed * 1.2, dt); }
+    px = ease(px, mx, 2.4, dt);
+    py = ease(py, my, 2.4, dt);
+    shake = still ? 0 : shake * Math.exp(-7 * dt);
+    const hand = still ? 0 : 1;
+    camera.position.set(eye.x + px * 1.2 + hand * (Math.sin(t * 0.31) * 0.09 + Math.sin(t * 0.83) * 0.02), Math.max(0.5, eye.y - py * 0.5 + hand * Math.sin(t * 0.47) * 0.05 + Math.sin(t * 61) * shake * 0.07), eye.z);
     camera.lookAt(look);
+    camera.rotateZ(hand * Math.sin(t * 0.23) * 0.004 + Math.sin(t * 47) * shake * 0.006);
     const w = host.clientWidth, h = host.clientHeight, wide = innerWidth >= 960;
     off = ease(off, smooth(clamp(into * 1.4)), 5, dt);
-    if (wide) camera.setViewOffset(w, h, w * (-0.26 + 0.49 * off), 0, w, h); // shop on the right of the headline, then left of the story
+    if (wide) camera.setViewOffset(w, h, w * 0.2 * off, h * 0.175 * (1 - off), w, h); // room for the receipt on the right
     else {
       const hidden = Math.max(0, -host.getBoundingClientRect().top), strip = h - hidden, scale = 1 + off * (strip / h - 1);
-      camera.setViewOffset(w * scale, h * scale, (w * scale - w) / 2, (h * scale) / 2 - off * (hidden + strip / 2) - (1 - off) * h * 0.72, w, h);
+      camera.setViewOffset(w * scale, h * scale, (w * scale - w) / 2, (h * scale) / 2 - off * (hidden + strip / 2) - (1 - off) * h * 0.37, w, h);
     }
 
-    // The shop shines as brightly as it sells, and flickers when sales are down
-    const weak = 1 - s.glow, flicker = still ? 1 : 1 - weak * 1.1 * (Math.sin(t * 13) * Math.sin(t * 5.3) > 0.55 ? 1 : 0);
-    bright = ease(bright, 0.35 + 0.65 * s.glow, 1.4, dt);
+    drawLetters(s, dt, age);
+
+    // The shop shines as brightly as it sells, and its lamps stutter when sales are down
+    const weak = 1 - s.glow, flicker = still ? 1 : 1 - weak * (Math.sin(t * 13) * Math.sin(t * 5.3) > 0.62 ? 0.8 : 0), at = (z, reach) => clamp(1 - Math.abs(eye.z - z) / reach);
+    bright = ease(bright, 0.45 + 0.55 * s.glow, 1.4, dt);
     const b = bright * flicker;
-    inside.intensity = 42 * b;
-    front.intensity = 62 * b;
-    aura.material.opacity = 0.5 * b;
-    doorGlow.material.opacity = 0.45 * b * (1 - Math.min(1, into * 1.3));
-    signGlow.material.opacity = 0.35 * b;
-    sign.material.opacity = 0.35 + 0.65 * b;
-    glass.opacity = 0.42 * b;
-    lampLook.color.setHex(0xffd9a0).multiplyScalar(0.5 + 0.8 * b);
+    inside.intensity = 34 * b;
+    spill.intensity = eye.z > -4 ? 120 * b : 0;
+    spill.castShadow = eye.z > -4;
+    aura.material.opacity = 0.22 * b * (1 - clamp(into * 1.5));
+    sign.material.emissiveIntensity = 0.55 * b;
+    lampLook.color.setHex(LAMP).multiplyScalar(0.6 + 3 * b);
+    lane.forEach((l, i) => { l.intensity = 15 + Math.sin(t * 1.7 + i * 2) * 1.5; });
+    steam.forEach((p) => { const k = (p.userData.k + t * 0.16) % 1; p.position.set(-1.45 + Math.sin(k * 5 + p.userData.k * 9) * 0.08 * k, 1.35 + k * 1, 0.2); p.scale.setScalar(0.18 + k * 0.6); p.material.opacity = 0.16 * Math.sin(k * Math.PI) * b; });
 
-    // Sales valley
-    const atValley = clamp(1 - Math.abs(eye.z + 7.5) / 9);
-    valley.userData.up = ease(valley.userData.up, atValley > 0.15 || eye.z < -10 ? 1 : 0, 1.6, dt);
-    towers.forEach((tower, i) => { tower.group.scale.y = Math.max(0.001, clamp(valley.userData.up * 1.9 - (i / towers.length) * 0.9)); });
-    const missing = towers.filter((x) => x.bad);
-    valleyLight.intensity = missing.length ? 26 * atValley : 0;
-    embers.cloud.visible = missing.length > 0 && atValley > 0.05;
-    if (embers.cloud.visible) embers.move(([a, r, z], i) => {
-      const from = missing[i % missing.length], age = (a + t * 0.28) % 1;
-      return [from.x + (r - 0.5) * 0.5, (from.high + from.miss) * (1 - age * age) + 0.1, -15 + (z - 0.5) * 0.7 + 0.35];
-    });
+    // Coins drop onto their stacks as the camera arrives; the missing weeks stay thin outlines
+    const near = at(-4.8, 13), r = valley.userData.r;
+    up = ease(up, near > 0.35 || eye.z < -7 ? 1 : 0, 0.9, dt);
+    valleyLight.intensity = 170 * clamp(near * 1.6);
+    if (near > 0) {
+      pile.userData.forEach((c, i) => {
+        const order = (c.j + c.i * 3) / 62, k = clamp((up * 1.35 - order) * 5), y = c.j * THICK + THICK / 2;
+        put(pile, i, c.x, y + (1 - k) * (1 - k) * 5, c.z, (1 - k) * 2.5, c.turn, 0, k > 0 ? r : 0.0001, k > 0 ? THICK * 0.9 : 0.0001);
+      });
+      pile.instanceMatrix.needsUpdate = true;
+    }
+    ringLook.opacity = clamp((up - 0.8) * 5) * (0.35 + (still ? 0 : Math.sin(t * 2.4) * 0.12));
+    const bad = stacks.filter((k) => k.bad);
+    dropping.m.visible = bad.length > 0 && near > 0.1 && !still;
+    if (dropping.m.visible) {
+      dropping.seeds.forEach(([a, , c, spin], i) => { // now and then another coin slips off
+        const k = bad[i % bad.length], q = (a + t * 0.22) % 1, side = c > 0.5 ? 1 : -1, y = k.coins * THICK * (1 - q * q * 1.4);
+        put(dropping.m, i, k.x + side * r * 1.2 * Math.min(1, q * 2.2), Math.max(0.05, y), -14 + k.z + r * (0.6 + q), y > 0.05 ? spin + t * 5 : 0, spin, 0, r * 0.9 * (up > 0.95 ? Math.min(1, (1 - q) * 5) : 0.0001), THICK * 0.9);
+      });
+      dropping.m.instanceMatrix.needsUpdate = true;
+    }
 
-    // Ghosts: frozen, thawing one by one, and freezing again if the offer did not bring them back
-    const there = s.ghosts.length;
-    iceLight.intensity = there ? 30 : 0;
-    iceLight.color.copy(pale).lerp(gold, (s.stay ?? 1) * s.thaw * 0.8);
-    const stay = s.stay === null ? null : Math.round(s.stay * there), trio = still ? 0 : Math.floor(t / 4.5);
-    let shown = 0;
+    // Lost customers: frozen, thawing one by one, and freezing again if the offer did not bring them back
+    const there = s.ghosts.length, atIce = clamp(at(-22, 17) * 2);
+    iceLight.intensity = there ? (phone ? 90 : 230) * atIce : 0;
+    iceBack.intensity = there ? 46 * atIce : 0;
+    iceBack.color.copy(cold).lerp(hot, (s.stay ?? 1) * s.thaw * 0.9);
+    const stay = s.stay === null ? null : Math.round(s.stay * there), turnTo = still ? 0 : Math.floor(t / 5);
     for (const g of ghosts) {
       const who = s.ghosts[g.i], left = stay !== null && g.i >= stay;
       g.here = ease(g.here, who ? 1 : 0, 1.6, dt);
-      g.group.visible = g.here > 0.02;
-      g.warm = ease(g.warm, left ? 0 : clamp(s.thaw * there - g.i), 1.5, dt);
+      g.group.visible = g.here > 0.02 && atIce > 0;
+      g.warm = ease(g.warm, left ? 0 : clamp(s.thaw * there - g.i), 1.3, dt);
+      if (!g.group.visible) { g.label.hidden = true; continue; }
+      const melt = 1 - smooth(clamp((g.warm - 0.35) / 0.65));
+      g.look.uniforms.warm.value = g.warm;
+      g.look.uniforms.time.value = t + g.i;
+      g.body.rotation.y = still ? 0 : Math.sin(t * 0.5 + g.i) * 0.12 * g.warm;
       g.group.scale.setScalar(Math.max(0.01, g.here));
-      g.group.children[0].position.y = g.warm * (0.16 + (still ? 0 : Math.sin(t * 1.8 + g.i) * 0.09));
-      g.look.color.copy(pale).lerp(gold, g.warm);
-      g.look.emissive.copy(cold).lerp(hot, g.warm);
-      g.look.emissiveIntensity = 0.55 + g.warm * 0.75;
-      const melt = 1 - g.warm;
-      g.ice.scale.set(0.98 * (0.75 + 0.25 * melt), 1.3 * Math.max(0.02, melt), 0.92 * (0.75 + 0.25 * melt));
-      g.ice.position.y = 0.98 * melt;
-      g.ice.material.opacity = 0.42 * Math.min(1, melt * 1.6);
-      g.ice.visible = melt > 0.02;
-      g.cracks.material.opacity = 0.1 + 0.9 * Math.sin(Math.PI * clamp(g.warm * 1.6)); // the cracks flash first, then it melts
-      g.light.material.color.copy(pale).lerp(hot, g.warm);
-      g.light.material.opacity = 0.22 + g.warm * 0.45;
-      g.chips.forEach(([a, high, r], k) => { // bits of ice float away while it melts
-        const loose = Math.sin(Math.PI * clamp(g.warm));
-        dummy.position.set(g.group.position.x + Math.cos(a + t) * (0.9 + r * g.warm), high + g.warm * 1.2, g.group.position.z + Math.sin(a + t) * (0.9 + r));
-        dummy.rotation.set(t + a, t * 1.3, 0);
-        dummy.scale.setScalar(Math.max(0.0001, loose * (0.6 + r * 0.5)));
-        dummy.updateMatrix();
-        chips.setMatrixAt(g.i * 5 + k, dummy.matrix);
-      });
-      // Names for one pair at a time, or one person on a phone
-      const turn = there ? (innerWidth >= 1200 ? Math.floor(g.i / 2) === trio % Math.ceil(Math.min(4, there) / 2) : g.i === trio % Math.min(2, there)) : false;
-      const visible = who && live && s.view === "ice" && trip < 3 && turn && shown < 2;
-      g.label.hidden = !visible;
-      if (visible) {
-        shown++;
-        const state = left ? "Did not come back" : stay !== null ? "Buying again" : g.warm > 0.5 ? "Thawing" : "Frozen";
-        write(g.label, [who.customer + " · " + state, "Last order " + who.when, "Worth Rs " + who.spent.toLocaleString("en-US"), who.clue], g.warm > 0.5 ? "warm" : "cold");
-        float(g.label, spot.set(g.group.position.x, 2.45 + g.i * 0.09, g.group.position.z), w, h, wide, (g.i % 2 ? 1 : -1) * 0.5);
+      g.ice.visible = melt > 0.03;
+      g.ice.scale.set(0.86 + 0.14 * melt, Math.max(0.03, melt), 0.86 + 0.14 * melt);
+      g.ice.position.y = 1.09 * Math.max(0.03, melt);
+      g.cracks.scale.y = Math.max(0.03, melt);
+      g.cracks.material.opacity = (0.12 + 0.85 * clamp(g.warm * 5)) * clamp(melt * 1.4); // it cracks first, then melts
+      g.light.material.color.copy(cold).lerp(hot, g.warm);
+      g.light.material.opacity = 0.16 + g.warm * 0.4;
+      g.pool.material.opacity = g.warm * 0.25;
+      for (let k = 0; k < 9; k++) { // pieces of ice break away
+        const q = clamp((g.warm - 0.3 - k * 0.03) / 0.5), a = k * 0.7 + g.i, far = 0.6 + q * 0.9, y = 0.3 + (k % 4) * 0.5;
+        const size = q > 0 && q < 1 ? (0.7 + (k % 3) * 0.5) * (1 - q * 0.6) : 0.0001;
+        put(shards, g.i * 9 + k, g.group.position.x + Math.cos(a) * far, Math.max(0.06, y + q * 0.5 - q * q * 2.4), g.group.position.z + Math.sin(a) * far, a + q * 5, a, q * 4, size, size);
+      }
+      const show = who && live && s.view === "ice" && trip < 2.5 && (innerWidth >= 1200 ? Math.floor(g.i / 2) === turnTo % Math.min(2, Math.ceil(there / 2)) : g.i === turnTo % Math.min(2, there));
+      g.label.hidden = !show;
+      if (show) {
+        const state = left ? "did not come back" : stay !== null ? "buying again" : g.warm > 0.5 ? "thawing" : "frozen";
+        write(g.label, [`${who.customer}, ${state}`, "Last order " + who.when, "Worth Rs " + who.spent.toLocaleString("en-US"), who.clue], g.warm > 0.5 ? "warm" : "cold");
+        float(g.label, spot.set(g.group.position.x, 2.25, g.group.position.z), w, h, wide, (g.i % 2 ? 1 : -1) * 0.5);
       }
     }
-    chips.instanceMatrix.needsUpdate = true;
+    shards.instanceMatrix.needsUpdate = true;
 
-    // Discount tag and quiet day
-    for (const id of ["tag", "days"]) {
-      const m = marks[id], state = s[id]?.state;
-      m.label.hidden = !(state && live && s.view === id && trip < 3);
-      if (!m.label.hidden) {
-        write(m.label, [s[id].amount, s[id].label], state);
-        float(m.label, spot.set(0, m.top, 0).applyMatrix4(m.group.matrixWorld), w, h, wide, 0);
-      }
-    }
-    const callout = (id, show, lines) => { // a thin line from a few words to the thing itself
-      const m = marks[id];
-      m.label.hidden = !show;
-      if (!show) return;
-      write(m.label, lines, "note");
-      float(m.label, spot.set(id === "shop" ? 2.4 : 2.2, m.top, 0).applyMatrix4(m.group.matrixWorld), w, h, wide, 0);
-    };
-    callout("shop", wide && !live && into < 0.35 && arrive > 0.85 && s.weeks.length, [s.title, s.change]);
-    callout("sales", missing.length && trip < 2.5 && (live ? s.view === "sales" : window.flight.out > 0.85), [s.gap, "missing every 4 weeks"]);
-    colour.setHex({ testing: WARM, fixed: DONE }[s.tag?.state] ?? LOSS);
-    tagLook.color.lerp(colour, 0.08);
-    tagLook.emissive.copy(tagLook.color);
-    tagGlow.material.color.copy(tagLook.color);
-    tagGlow.material.opacity = 0.45 + (still ? 0 : Math.sin(t * 4) * 0.12);
-    tag.rotation.z = still ? 0 : Math.sin(t * 1.3) * 0.05;
+    // Side yards
+    const callout = (id, show, lines) => { const m = marks[id]; m.label.hidden = !show; if (show) { write(m.label, lines, "note"); float(m.label, spot.set(id === "sales" ? 1.6 : 0, m.top, 0).applyMatrix4(m.group.matrixWorld), w, h, wide, 0); } };
+    for (const id of ["tag", "days"]) callout(id, s[id] && live && s.view === id && trip < 3, s[id] ? [s[id].amount, s[id].label] : []);
+    callout("sales", bad.length && up > 0.9 && trip < 2.5 && (live ? s.view === "sales" : window.flight.out > 0.85), [s.gap, "missing every 4 weeks"]);
+    sideLights[0].intensity = s.view === "tag" ? 26 : 8;
+    sideLights[1].intensity = s.view === "days" ? 40 : 6;
+    poster.emissiveIntensity = s.tag?.state === "fixed" ? 0 : 0.07 + (still ? 0 : Math.sin(t * 9) * Math.sin(t * 4.1) * 0.05);
+    tagGlow.material.opacity = s.tag && s.tag.state !== "fixed" ? 0.3 + Math.sin(t * 5) * 0.08 : 0.08;
     posts.forEach((p, i) => {
-      const night = i === s.quiet && s.days && s.days.state !== "fixed", low = night ? (s.days.state === "testing" ? 0.5 + Math.sin(t * 5) * 0.25 : 0.12) : 1;
-      p.look.color.setHex(s.days?.state === "fixed" && i === s.quiet ? DONE : WARM).multiplyScalar(low);
-      p.light.material.opacity = 0.6 * low;
+      const night = i === s.quiet && s.days && s.days.state !== "fixed", low = night ? (s.days.state === "testing" ? 0.4 + Math.sin(t * 5) * 0.2 : 0.02) : 1;
+      p.look.color.setHex(LAMP).multiplyScalar(low * 2 + 0.02);
+      p.light.material.opacity = 0.5 * low;
     });
 
     // The gate opens only for the owner
     wait = ease(wait, s.gate === "waiting" ? 1 : 0, 3, dt);
-    open = ease(open, s.gate === "open" ? 1 : 0, 1.3, dt);
-    const beat = 0.7 + (still ? 0 : Math.sin(t * 3.2) * 0.3) * wait;
-    doors[0].rotation.y = -open * 1.75;
-    doors[1].rotation.y = open * 1.75;
-    rim.color.setHex(WARM).lerp(colour.setHex(DONE), open).multiplyScalar(0.45 + wait * beat * 0.9 + open * 0.8);
-    lock.scale.setScalar(Math.max(0.001, 1 - open * 1.4));
-    lock.rotation.z = t * 0.8;
-    plaque.material.opacity = clamp((-24 - eye.z) / 7);
-    gateGlow.material.opacity = wait * beat * 0.4;
-    beyond.material.opacity = open * 0.85;
-    gateLight.color.setHex(WARM).lerp(colour.setHex(DONE), open);
-    gateLight.intensity = 10 + wait * beat * 32 + open * 45;
+    open = ease(open, s.gate === "open" ? 1 : 0, 0.9, dt);
+    const beat = 0.65 + (still ? 0 : Math.sin(t * 2.6) * 0.35), atGate = clamp(at(-36, 16) * 2), flame = still ? 1 : 0.85 + Math.sin(t * 11) * 0.08 + Math.sin(t * 17.3) * 0.07;
+    doors[0].rotation.y = -open * 1.62;
+    doors[1].rotation.y = open * 1.62;
+    seam.material.opacity = (wait * beat * 1 + 0.15) * (1 - open);
+    beyond.material.opacity = open * 0.42;
+    gateLight.intensity = atGate * (30 + wait * beat * 34) * flame;
+    beyondLight.intensity = atGate * open * 90;
+    torches.forEach((pair, i) => pair.forEach((f, j) => f.scale.set((j ? 0.55 : 1.4) * flame, (j ? 0.75 : 1.8) * (0.9 + Math.sin(t * 9 + i * 2 + j) * 0.1), 1)));
 
-    // Weather, always around the camera
-    snow.move(([x, y, z]) => [eye.x + ((x + t * 0.5 + 1300) % 26) - 13 + Math.sin(t + z) * 0.3, 11 - ((11 - y + t * 0.75) % 11), eye.z - 9 + z]);
-    snow.cloud.material.opacity = 0.75 * (1 - wet) * (eye.z < 2.4 && eye.z > -2.6 ? 0 : 1);
+    // The agent's torch sweeps over whatever is being checked
+    scan = ease(scan, s.scan && live && !["gate", "shop"].includes(s.view) ? 1 : 0, 2.5, dt);
+    torch.intensity = scan * 420;
+    cone.visible = scan > 0.02;
+    aim.set(toLook.x + Math.sin(t * 0.9) * 2.6, 1 + Math.sin(t * 1.35) * 0.7, toLook.z + (s.view === "ice" ? 1.5 : 0.4));
+    torch.position.set(camera.position.x + 1.6, camera.position.y + 1.9, camera.position.z + 0.3);
+    torch.target.position.lerp(aim, still ? 1 : 1 - Math.exp(-4 * dt));
+    cone.position.copy(torch.position);
+    cone.lookAt(torch.target.position);
+    const long = cone.position.distanceTo(torch.target.position);
+    cone.scale.set(long * 0.2, long * 0.2, long);
+    cone.material.uniforms.power.value = scan * 0.13;
+
+    // Air and weather around the camera
+    motes.move(([x, y, z], i) => [eye.x + ((((x + t * 0.12 + i) % 18) + 18) % 18) - 9, y + Math.sin(t * 0.4 + i) * 0.25, eye.z - 8 + z * 0.8]);
+    motes.cloud.material.opacity = 0.5 * (1 - wet);
+    mist.forEach((m) => { const d = m.userData; m.position.set(((d.x + t * 0.25) % 22) - 11, d.y, d.z); m.material.opacity = 0.05 * clamp(Math.abs(eye.z - d.z) / 6); });
     wet = ease(wet, s.rain ? 1 : 0, 2, dt);
-    rain.material.opacity = wet * 0.6;
+    rain.material.opacity = wet * 0.42;
     rain.visible = wet > 0.02;
     if (rain.visible) {
-      wetSeeds.forEach(([x, y, z], i) => {
-        const top = 10 - ((y + t * 13) % 10);
-        drops.set([eye.x + x, top, eye.z - z, eye.x + x - 0.05, top - 0.55, eye.z - z], i * 6);
-      });
+      wetSeeds.forEach(([x, y, z], i) => { const top = 10 - ((y + t * 15) % 10); drops.set([eye.x + x, top, eye.z - z, eye.x + x - 0.05, top - 0.5, eye.z - z], i * 6); });
       rain.geometry.attributes.position.needsUpdate = true;
     }
 
-    // The agent's scan, wherever it is looking
-    scan = ease(scan, s.scan && live && s.view !== "gate" ? 1 : 0, 3, dt);
-    scanner.visible = scan > 0.02;
-    scanner.position.set(look.x, 0.4 + (Math.sin(t * 1.7) + 1) * 1.6, s.view === "ice" ? -29.5 : look.z);
-    scanner.scale.setScalar(s.view === "ice" ? 1.7 : s.view === "sales" ? 1.6 : 1);
-    scanner.material.opacity = scan * 0.9;
-
-    // After approval, coins stream out of the gate and down the road to the shop
+    // Money: out of the gate and down the lane after approval, and into the air when an offer is kept
     flow = ease(flow, s.flow ? 1 : 0, 0.9, dt);
-    stream.visible = flow > 0.02 && !still;
-    if (stream.visible) {
-      streamSeeds.forEach(([a, r, high, spin], i) => {
-        const age = (a + t * 0.075) % 1, sway = Math.sin(age * 22 + spin);
-        dummy.position.set(r * 3 + sway * 0.5, 0.7 + high * 1.9 + Math.sin(t * 1.6 + spin) * 0.25, -47 + age * 48);
-        dummy.rotation.set(spin + t * 2.5, spin, t * 2);
-        dummy.scale.setScalar(Math.max(0.0001, i / stream.count < flow ? Math.min(1, age * 12, (1 - age) * 12) * clamp((dummy.position.distanceTo(eye) - 3.5) / 3) : 0));
-        dummy.updateMatrix();
-        stream.setMatrixAt(i, dummy.matrix);
+    stream.m.visible = flow > 0.02 && !still;
+    if (stream.m.visible) {
+      stream.seeds.forEach(([a, x, y, spin], i) => {
+        const q = (a + t * 0.06) % 1, z = -48 + q * 48, high = 0.4 + y * 2 + Math.sin(t * 1.4 + spin) * 0.2, side = (x - 0.5) * 3.4 + Math.sin(q * 18 + spin) * 0.4;
+        const size = i / stream.seeds.length < flow ? 0.13 * Math.min(1, q * 14, (1 - q) * 14) * clamp((Math.hypot(side - eye.x, high - eye.y, z - eye.z) - 2.6) / 2) : 0;
+        put(stream.m, i, side, high, z, spin + t * 2.2, spin, t * 1.6, Math.max(0.0001, size), Math.max(0.0001, size * 0.2));
       });
-      stream.instanceMatrix.needsUpdate = true;
+      stream.m.instanceMatrix.needsUpdate = true;
     }
-    for (const m of mist) {
-      const d = m.userData;
-      m.position.set(((d.x + t * 0.35) % 26) - 13, d.y, d.z);
-      m.material.opacity = 0.075 * clamp(Math.abs(eye.z - d.z) / 6);
-    }
-    if (hud) hud.textContent = `CAM ${[eye.x, eye.y, eye.z].map((n) => (n < 0 ? "-" : "+") + Math.abs(n).toFixed(1).padStart(4, "0")).join(" ")}  ${(live ? s.view : into < 0.5 ? "street" : window.flight.out > 0.5 ? "sales" : "shop").toUpperCase()}`;
-
     if (s.burst !== seenBurst) { seenBurst = s.burst; burstAge = 0; }
     burstAge += dt;
-    coins.visible = burstAge < 4 && !still;
-    if (coins.visible) {
-      coinSeeds.forEach(([a, up, out, spin], i) => {
-        const wideBy = (0.5 + out * 2) * burstAge;
-        dummy.position.set(Math.cos(a) * wideBy, Math.max(0.1, 1 + (4.5 + up * 4.5) * burstAge - 4.2 * burstAge * burstAge), -29 + Math.sin(a) * wideBy);
-        dummy.rotation.set(spin + burstAge * 8, spin, burstAge * 6);
-        dummy.scale.setScalar(Math.min(1, 4 - burstAge));
-        dummy.updateMatrix();
-        coins.setMatrixAt(i, dummy.matrix);
+    burst.m.visible = burstAge < 5 && !still;
+    if (burst.m.visible) {
+      burst.seeds.forEach(([a, u, o, spin], i) => {
+        const far = (0.4 + o * 1.7) * Math.min(burstAge, 2.4), y = 0.6 + (4 + u * 4) * burstAge - 4.3 * burstAge * burstAge, size = 0.12 * clamp(5 - burstAge);
+        put(burst.m, i, Math.cos(a * 6.28) * far, Math.max(0.03, y), -28.8 + Math.sin(a * 6.28) * far, y > 0.03 ? spin + burstAge * 7 : 0, spin, y > 0.03 ? burstAge * 5 : 0, size, size * 0.2);
       });
-      coins.instanceMatrix.needsUpdate = true;
+      burst.m.instanceMatrix.needsUpdate = true;
     }
-    renderer.render(world, camera);
+    if (hud) hud.textContent = `${[eye.x, eye.y, eye.z].map((n) => (n < 0 ? "-" : "+") + Math.abs(n).toFixed(1).padStart(4, "0")).join(" ")}`;
+    composer.render(dt);
+    if (window.slowTest) window.drawn = renderer.info.render;
+    if (!told) { told = true; window.worldReady = true; document.dispatchEvent(new Event("world")); }
   }
-
   const hud = document.getElementById("coords");
   let told = false;
-  function announce() { if (!told) { told = true; window.worldReady = true; document.dispatchEvent(new Event("world")); } }
 
   function write(label, lines, state) {
     const key = lines.join("|");
@@ -511,19 +759,17 @@ function start() {
   }
   function float(label, at, w, h, wide, lean) {
     at.project(camera);
-    const half = label.offsetWidth / 2 + 6, tall = label.offsetHeight, room = wide ? w * 0.51 : w;
-    const hidden = wide ? 0 : Math.max(0, -host.getBoundingClientRect().top);
-    const x = Math.min(room - half, Math.max(half, ((at.x + 1) / 2) * w + lean * half)), y = Math.max(hidden + tall + (wide ? 150 : 120), ((1 - at.y) / 2) * h - 36);
+    const half = label.offsetWidth / 2 + 6, tall = label.offsetHeight, room = wide ? w * 0.56 : w, hidden = wide ? 0 : Math.max(0, -host.getBoundingClientRect().top);
+    const x = Math.min(room - half, Math.max(half, ((at.x + 1) / 2) * w + lean * half)), y = Math.max(hidden + tall + (wide ? 196 : 134), ((1 - at.y) / 2) * h - 36);
     label.style.transform = `translate(-50%, -100%) translate(${x}px, ${y}px)`;
   }
-
-  function points(count, color, size, moving, make) {
+  function points(count, color, size, make) {
     const seeds = Array.from({ length: count }, make), at = new Float32Array(count * 3);
-    seeds.forEach((p, i) => at.set(p, i * 3));
     const cloud = new THREE.Points(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(at, 3)),
-      new THREE.PointsMaterial({ color, size, transparent: true, opacity: 0.8, depthWrite: false, fog: moving, map: halo, blending: THREE.AdditiveBlending }));
-    cloud.material.size = size * 2.2; // the soft edge of the picture makes a point look smaller
+      new THREE.PointsMaterial({ color, size: size * 2.2, transparent: true, depthWrite: false, map: halo, blending: THREE.AdditiveBlending }));
     cloud.frustumCulled = false;
+    cloud.layers.set(1);
+    world.add(cloud);
     return { cloud, move(f) { seeds.forEach((p, i) => at.set(f(p, i), i * 3)); cloud.geometry.attributes.position.needsUpdate = true; } };
   }
 
@@ -531,23 +777,26 @@ function start() {
   function resize() {
     const w = host.clientWidth, h = host.clientHeight;
     if (!w || !h) return;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6) * quality);
+    const ratio = Math.min(devicePixelRatio, 1.5) * quality;
+    renderer.setPixelRatio(ratio);
     renderer.setSize(w, h, false);
+    composer.setPixelRatio(ratio);
+    composer.setSize(w, h);
     camera.aspect = w / h;
-    camera.fov = w > h ? 42 : 52;
+    camera.fov = w > h ? 40 : 46;
     camera.updateProjectionMatrix();
     draw();
   }
 
   // Draw only while the world can be seen. With animation paused, draw only when something changes.
-  // On a slow device the picture gets softer instead of jerky.
+  // On a slow device the picture gets softer instead of jerky. window.slowTest lets a test machine without a graphics card catch up.
   let last = 0, seen = true, pending = false, slow = 0, frames = 0;
   function loop(ms) {
     pending = false;
-    const now = ms / 1000, gap = now - last || 0.016, dt = Math.min(0.05, gap);
-    if (begun !== null && gap < 0.5) { slow += gap; frames++; }
-    if (frames === 45) { if (slow / 45 > 0.024 && quality > 0.5) { quality *= 0.8; resize(); } slow = frames = 0; }
+    const now = ms / 1000, gap = now - last || 0.016, dt = Math.min(window.slowTest ? 0.6 : 0.05, gap);
     last = now;
+    if (!window.slowTest && gap < 0.5) { slow += gap; frames++; }
+    if (frames === 45) { if (slow / 45 > 0.024 && quality > 0.5) { quality *= 0.82; resize(); } slow = frames = 0; }
     if (seen && !document.hidden) frame(now, dt);
     if (!still && seen && !document.hidden) draw();
   }
@@ -559,32 +808,92 @@ function start() {
   addEventListener("scroll", draw, { passive: true });
   document.body.classList.add("solid");
   resize();
-  if (still) announce();
 }
 
-function land(x, z) {
-  const side = clamp((Math.abs(x) - 5) / 14), far = clamp((Math.hypot(x, z + 18) - 26) / 24);
-  const clear = Math.max(side * clamp((-z - 6) / 12), far);
-  return Math.sin(x * 1.7 + z * 2.3) * 0.02 + clear * (1.6 + Math.sin(x * 0.21 + z * 0.13) * 1.8 + Math.abs(Math.sin(x * 0.17 - z * 0.24)) * 4.2);
-}
+const URDU = { bakery: "تازہ بیکری", restaurant: "لذت ریسٹورنٹ", salon: "گلاب سیلون", clothing: "ریشم کپڑا ہاؤس", tea: "کوئٹہ چائے خانہ" };
 
-function picture(w, h, paint) {
+function picture(w, h, draw, plain) {
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
-  paint(canvas.getContext("2d"));
+  draw(canvas.getContext("2d"));
   const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
+  if (!plain) texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
   return texture;
 }
-function words(text, color, neon) {
-  return picture(1024, 256, (c) => {
-    c.textAlign = "center";
-    c.textBaseline = "middle";
-    let size = 170;
-    do c.font = `800 ${size -= 6}px "Bricolage Grotesque", system-ui, sans-serif`; while (c.measureText(text).width > 940);
-    if (neon) { c.shadowColor = neon; c.shadowBlur = 40; }
-    c.fillStyle = color;
-    for (let i = 0; i < (neon ? 3 : 1); i++) c.fillText(text, 512, 132);
+function surface(size, tint, draw) { // colour and height painted together
+  let bump;
+  const height = picture(size, size, (c) => { bump = c; c.fillStyle = "#999"; c.fillRect(0, 0, size, size); }, true);
+  const map = picture(size, size, (c) => { c.fillStyle = tint; c.fillRect(0, 0, size, size); draw(c, bump); });
+  for (const t of [map, height]) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return { map, bump: height };
+}
+function blots(c, bump, count, size, small, large, strength) {
+  for (let i = 0; i < count; i++) {
+    const x = random() * size, y = random() * size, r = between(small, large), dark = random() > 0.42;
+    for (const k of [c, bump]) { const g = k.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(${dark ? "0,0,0" : "255,240,220"},${strength * (dark ? 3 : 1.4)})`); g.addColorStop(1, "rgba(0,0,0,0)"); k.fillStyle = g; k.fillRect(x - r, y - r, r * 2, r * 2); }
+  }
+  for (let i = 0; i < size * 6; i++) { c.fillStyle = random() > 0.5 ? "#ffffff0d" : "#0000001c"; c.fillRect(random() * size, random() * size, 1.6, 1.6); }
+}
+function round(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); }
+
+// A hand-painted signboard with a flower border, the way shop painters do it
+function signboard(urdu, back, shape, english) {
+  const h = 256, w = Math.round(h * shape);
+  return picture(w, h, (c) => {
+    c.fillStyle = back; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 1400; i++) { c.fillStyle = random() > 0.5 ? "#ffffff09" : "#00000014"; c.fillRect(random() * w, random() * h, between(2, 40), 1.5); }
+    c.strokeStyle = "#e9b44c"; c.lineWidth = 6; c.strokeRect(12, 12, w - 24, h - 24);
+    c.lineWidth = 2; c.strokeRect(24, 24, w - 48, h - 48);
+    for (const x of [58, w - 58]) for (let p = 0; p < 8; p++) {
+      c.save(); c.translate(x, h / 2); c.rotate((p * Math.PI) / 4); c.beginPath(); c.ellipse(0, -21, 9, 19, 0, 0, 7); c.fillStyle = p % 2 ? "#e8e0cf" : "#d2561e"; c.fill(); c.restore();
+      c.beginPath(); c.arc(x, h / 2, 9, 0, 7); c.fillStyle = "#e9b44c"; c.fill();
+    }
+    const room = w - 230, words = (text, font, size, y, color) => {
+      do c.font = `${size -= 4}px ${font}`; while (c.measureText(text).width > room && size > 20);
+      c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#0009"; c.fillText(text, w / 2 + 5, y + 6); c.fillStyle = color; c.fillText(text, w / 2, y);
+    };
+    const arabic = /[\u0600-\u06ff]/.test(urdu);
+    c.direction = arabic ? "rtl" : "ltr";
+    words(urdu, arabic ? 'Gulzar, "Noto Nastaliq Urdu", serif' : "Anton, sans-serif", english && arabic ? 128 : 140, english && arabic ? h * 0.4 : h * 0.47, "#f4ead2");
+    if (english && arabic) { c.direction = "ltr"; words(english.toUpperCase(), 'Anton, "Arial Narrow", sans-serif', 46, h * 0.81, "#e9b44c"); }
+    blots(c, c, 40, w, 20, 120, 0.05);
   });
+}
+function stripes() {
+  return picture(1024, 256, (c) => {
+    for (let i = 0; i < 16; i++) { c.fillStyle = i % 2 ? "#d9ceb6" : "#a8370c"; c.fillRect(i * 64, 0, 64, 256); }
+    blots(c, c, 90, 1024, 20, 120, 0.06);
+  });
+}
+function studio(gl) { // soft reflections for metal and ice
+  const room = new THREE.Scene(), panel = (color, power, w, h, x, y, z) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power), side: THREE.DoubleSide }));
+    m.position.set(x, y, z);
+    m.lookAt(0, 0, 0);
+    room.add(m);
+  };
+  room.background = new THREE.Color(0x0a1016);
+  panel(0xffc37a, 9, 1.6, 7, 6, 2.5, 3);
+  panel(0xffb060, 7, 1, 6, -6, 2, 4);
+  panel(0xa8d4e6, 3.5, 7, 2.5, 0, 7, -3);
+  panel(0xffe0b8, 12, 0.5, 0.5, 2, 6, 5);
+  const maker = new THREE.PMREMGenerator(gl), map = maker.fromScene(room, 0.02).texture;
+  maker.dispose();
+  return map;
+}
+function fracture(k) { // jagged lines over the front and sides of an ice block
+  const at = [], walk = (x, y, z, dx, dy, dz, steps) => {
+    for (let i = 0; i < steps; i++) {
+      const a = x + dx * between(0.06, 0.2) + between(-0.05, 0.05), b = y + dy * between(0.06, 0.2) + between(-0.05, 0.05), c = z + dz * between(0.06, 0.2);
+      if (Math.abs(a) > 0.6 || b < 0.05 || b > 2.1 || Math.abs(c) > 0.52) return;
+      at.push(x, y, z, a, b, c);
+      if (random() > 0.72) walk(a, b, c, dy, -dx, -dz, 4);
+      [x, y, z] = [a, b, c];
+    }
+  };
+  const x = Math.sin(k * 3) * 0.25, y = 1 + Math.cos(k * 5) * 0.4;
+  for (let i = 0; i < 7; i++) walk(x, y, 0.56, Math.cos(i * 0.9), Math.sin(i * 0.9), 0, 9);
+  return new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(at), 3));
 }

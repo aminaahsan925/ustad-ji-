@@ -50,7 +50,7 @@ function showError(message) {
 
 // The 3D world draws whatever is in this object. See stage.js.
 
-window.scene = { name: null, title: "", glow: 1, weeks: [], normal: 0, view: null, rain: false, scan: false, ghosts: [], thaw: 0, stay: null, tag: null, days: null, quiet: 0, gate: "closed", flow: false, burst: 0 };
+window.scene = { name: null, title: "", glow: 1, weeks: [], normal: 0, view: null, rain: false, scan: false, ghosts: [], thaw: 0, stay: null, tag: null, days: null, quiet: 0, gate: "closed", flow: false, burst: 0, raised: 0 };
 const VIEW = { lost_customers: "ice", discounts: "tag", quiet_day: "days" };
 const SHORT = { discounts: "Losing discount", quiet_day: "Quiet day" };
 let fixedBefore = new Set(); // leaks closed earlier in this journey
@@ -119,6 +119,22 @@ const LOG = {
 
 // The money being lost: the gap between the two periods, and what that means every second
 
+// The shop's heartbeat: weak while sales are down, strong once an offer has worked
+const beat = $("pulse").getContext("2d");
+function pulse() {
+  const { width: w, height: h } = beat.canvas, now = window.calm ? 0.8 : performance.now() / 1000, force = loss.won !== null ? 1 : 0.45;
+  beat.clearRect(0, 0, w, h);
+  beat.strokeStyle = "#ffb454";
+  beat.lineWidth = 3;
+  beat.lineJoin = "round";
+  beat.beginPath();
+  for (let x = 0; x <= w; x += 2) {
+    const p = (((x / 200 - now * 0.75) % 1) + 1) % 1, bump = (at, wide, high) => high * Math.exp(-(((p - at) / wide) ** 2));
+    beat.lineTo(x, h * 0.62 - h * 0.55 * force * (bump(0.3, 0.035, 0.16) - bump(0.42, 0.012, 0.22) + bump(0.46, 0.014, 1) - bump(0.5, 0.014, 0.4) + bump(0.66, 0.05, 0.24)));
+  }
+  beat.stroke();
+}
+
 const loss = { month: 0, since: performance.now(), back: 0, won: null };
 function tick() {
   const passed = (performance.now() - loss.since) / 1000, up = window.calm ? 1 : Math.min(1, passed / 2.4);
@@ -126,6 +142,7 @@ function tick() {
   // Approval stops the loss and runs it back to zero. What really came back is shown only once it is measured.
   const rewind = loss.back ? Math.max(0, 1 - (performance.now() - loss.back) / 3500) : 1, until = loss.back ? (loss.back - loss.since) / 1000 : passed;
   $("lost-now").textContent = loss.won !== null ? `${rs(loss.won)} real profit won back` : `Rs ${((loss.month / 28 / 86400) * until * rewind).toFixed(2)} ${loss.back ? "running back" : "gone since you opened this"}`;
+  pulse();
   setTimeout(tick, window.calm ? 1000 : up < 1 || loss.back ? 40 : 100);
 }
 
@@ -136,7 +153,7 @@ function drawBusiness(b) {
   working = null;
   const sales = b.weeks.map((w) => w.sales), lost = Math.max(0, b.sales_before - b.sales_now);
   setScene({ name: b.business_id, title: b.title, glow: Math.max(0.15, Math.min(1, 1 - 2 * lost / b.sales_before)), weeks: sales, normal: lost ? Math.max(...sales.slice(0, Math.ceil(sales.length / 2))) : 0,
-    view: null, rain: false, scan: false, ghosts: [], thaw: 0, stay: null, tag: null, days: null, gate: "closed", flow: false,
+    view: null, rain: false, scan: false, ghosts: [], thaw: 0, stay: null, tag: null, days: null, gate: "closed", flow: false, raised: 0,
     change: `${b.change_pct > 0 ? "+" : ""}${b.change_pct}% sales`, gap: rs(-lost) });
   Object.assign(loss, { month: lost, since: performance.now(), back: 0, won: null });
   $("counter").hidden = !lost;
@@ -355,6 +372,8 @@ const SHOW = {
     markLeak(working, "testing");
     thaw(1);
     log("Owner approved: gate open");
+    const paper = [...document.querySelectorAll(".gate")].at(-1);
+    if (paper) paper.append(text("p", "Manzoor", "stamp"));
     setScene({ view: "gate", gate: "open", flow: true });
     loss.back = performance.now();
     add(el("section", { className: "card" }, text("h2", "The offer is live"), text("p", d.text)));
@@ -372,8 +391,10 @@ const SHOW = {
     add(card);
     if (working === "lost_customers") setScene({ stay: m.offered ? m.offered_bought / m.offered : 0 });
     setScene({ view: VIEW[working] || "shop", burst: window.scene.burst + (d.decision === "KEEP" ? 1 : 0) });
-    if (m.extra_profit > 0) loss.won = m.extra_profit;
-    else setScene({ flow: false });
+    if (m.extra_profit > 0) {
+      loss.won = m.extra_profit;
+      setScene({ raised: Math.min(5, window.scene.raised + 1) });
+    } else setScene({ flow: false });
     markLeak(working, d.decision === "STOP" ? "open" : d.status === "RUNNING" ? "testing" : "fixed");
     if (d.status === "RUNNING") liveControls();
   },
@@ -383,7 +404,7 @@ const SHOW = {
       : `Next leak: ${d.next.name.toLowerCase()}, ${rs(d.next.size)} every 4 weeks.`);
     const go = el("button", { type: "button", className: "primary", textContent: d.next ? (d.next.same_leak ? "Try it another way" : "Fix the next leak") : "Look for more leaks" });
     go.onclick = () => keepGoing(go);
-    add(el("section", { className: "card" }, text("h2", "What I learned"), text("p", d.text), next ? text("p", next) : null,
+    add(el("section", { className: "card notes" }, text("h2", "What I learned"), text("p", d.text), next ? text("p", next) : null,
       d.simulated ? text("p", "The weeks were simulated. Upload your own business to judge offers on real sales.", "by") : null,
       el("div", { className: "actions" }, go)));
   },
@@ -407,6 +428,7 @@ const clearControls = () => document.querySelectorAll(".decide, .live").forEach(
 
 function drawJourney(journey) {
   if (!journey.stops.length) return;
+  setScene({ raised: journey.stops.filter((s) => s.extra_profit > 0).length });
   fixedBefore = new Set(journey.stops.filter((s) => s.decision === "KEEP").map((s) => s.leak));
   const total = journey.extra_profit;
   add(el("section", { className: "card journey" }, text("h2", "The journey so far"),
@@ -646,15 +668,3 @@ document.addEventListener("world", () => ScrollTrigger.refresh());
   moved();
   setTimeout(() => $("loader").remove(), 1600);
 })();
-
-// Cards lean towards the mouse. Touch screens and paused animation keep them flat.
-if (matchMedia("(hover: hover)").matches) {
-  document.addEventListener("pointermove", (e) => {
-    const card = window.calm ? null : e.target.closest?.(".card");
-    document.querySelectorAll(".card[style]").forEach((c) => { if (c !== card) c.removeAttribute("style"); });
-    if (!card || e.target.closest("input, button, a, summary")) return;
-    const box = card.getBoundingClientRect();
-    card.style.setProperty("--ry", ((e.clientX - box.left) / box.width - 0.5) * 3 + "deg");
-    card.style.setProperty("--rx", (0.5 - (e.clientY - box.top) / box.height) * 3 + "deg");
-  });
-}

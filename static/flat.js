@@ -154,6 +154,6 @@ new ResizeObserver(() => {
 for (const name of ["scene", "motion", "visibilitychange"]) document.addEventListener(name, draw);
 addEventListener("scroll", draw, { passive: true });
 host.prepend(canvas);
-document.body.classList.add("solid");
+document.body.classList.add("solid", "flat");
 window.worldReady = true;
 document.dispatchEvent(new Event("world"));

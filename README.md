@@ -1,10 +1,10 @@
-# Izafa
+# Dr. Dukaan
 
 **Attach it to any business. It finds the biggest leak in the sales, tests a fix, learns from the result and moves to the next leak.**
 
 GDG Peshawar BuildSprint 2026, Category 2: Merchant Growth. By Amina Abru.
 
-"Izafa" means growth in Urdu. The sample businesses use mock data. Nothing is ever sent to a customer.
+"Dukaan" means shop in Urdu: this is the doctor for a sick shop. (The repository keeps its first working name, Izafa.) The sample businesses use mock data. Nothing is ever sent to a customer.
 
 ## What it does
 
@@ -209,5 +209,5 @@ One row per sale, at least 4 weeks, up to 20,000 rows and 2 MB. Uploads are dele
 
 ## Credits
 
-- Open source: FastAPI, Uvicorn, Google Gen AI SDK, Psycopg, pytest, HTTPX. Three.js. GSAP with ScrollTrigger (GreenSock standard licence). Fonts: Bricolage Grotesque, JetBrains Mono and Gulzar.
+- Open source: FastAPI, Uvicorn, Google Gen AI SDK, Psycopg, pytest, HTTPX. Three.js. GSAP with ScrollTrigger (GreenSock standard licence). Fonts: Anton, IBM Plex Mono and Gulzar (SIL Open Font License).
 - The first version of this code was written with help from Claude (Anthropic), during the event.

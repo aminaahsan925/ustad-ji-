@@ -11,7 +11,7 @@ from app.config import settings
 
 log = logging.getLogger("izafa.planner")
 
-SYSTEM = """You are Izafa, an agent that finds where a small business in Pakistan is losing money and fixes it.
+SYSTEM = """You are Dr. Dukaan, an agent that finds where a small business in Pakistan is losing money and fixes it.
 Goal: find the biggest leak in the sales, build one offer inside the owner's limits, then judge honestly
 whether that offer really worked.
 
