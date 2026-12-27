@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Izafa</title>
+  <meta name="description" content="Attach it to any business. It finds the biggest leak, fixes it, then checks whether the fix really worked.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%23f2a51a' d='M4 26V18h6v8zm9 0V12h6v14zm9 0V5h6v21z'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gulzar&family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <p class="source" id="source">Mock data only</p>
+      <h1>Izafa <span class="urdu" lang="ur" dir="rtl">اضافہ</span></h1>
+      <p class="tag">Finds the leak in your sales. Fixes it. Then checks its own work.</p>
+      <nav id="tabs" aria-label="Choose a business"></nav>
+      <button type="button" id="open-upload" class="link">Use your own sales file</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <form id="upload" class="card" hidden>
+      <h2>Attach your own business</h2>
+      <p>Upload a CSV file with one row per sale, covering at least 4 weeks. It needs date, customer and amount. Offer, discount and weather are optional.</p>
+      <p><a href="/api/example.csv" download="example_sales.csv">Download an example file</a> from the mock clothing shop.</p>
+      <div class="fields">
+        <label class="wide">Business name <input name="name" required minlength="2" maxlength="40" value="My shop"></label>
+        <label class="wide">Sales file (CSV) <input name="file" type="file" accept=".csv,text/csv" required></label>
+        <label>Offer budget (Rs) <input name="budget" type="number" min="1000" required value="180000"></label>
+        <label>Highest discount % <input name="max_discount_pct" type="number" min="5" max="50" required value="25"></label>
+        <label>Lowest margin % <input name="min_margin_pct" type="number" min="0" max="80" required value="25"></label>
+        <label>Cost of goods % <input name="cost_pct" type="number" min="1" max="90" required value="60"></label>
+        <label>Small free gift <input name="gift_name" required minlength="2" maxlength="40" value="free gift"></label>
+        <label>Gift cost (Rs) <input name="gift_cost" type="number" min="0" required value="100"></label>
+      </div>
+      <p class="by">Use codes or numbers for customers, not names or phone numbers. Files are deleted after 7 days.</p>
+      <ul id="problems" class="error" role="alert" hidden></ul>
+      <div class="actions">
+        <button type="button" id="cancel-upload">Cancel</button>
+        <button class="primary">Attach the agent</button>
+      </div>
+    </form>
+
+    <section id="start">
+      <p class="lead" id="lead"></p>
+      <p class="big" id="change"></p>
+      <p id="compare" class="muted"></p>
+      <div id="chart" role="img"></div>
+      <h2>What do you think is wrong?</h2>
+      <div class="suspects" id="suspects">
+        <button data-suspect="weather">The weather</button>
+        <button data-suspect="competitor">A competitor</button>
+        <button data-suspect="lost_customers">Customers are leaving</button>
+        <button data-suspect="discounts">Our discounts</button>
+        <button data-suspect="quiet_day">A quiet day</button>
+      </div>
+    </section>
+
+    <div id="story" aria-live="polite"></div>
+    <p id="working" class="working" hidden>Working</p>
+    <p id="error" class="error" role="alert" hidden></p>
+
+    <form id="ask" hidden>
+      <label for="question">Ask the agent</label>
+      <div class="row">
+        <input id="question" maxlength="200" required autocomplete="off" placeholder="What does my competitor charge?">
+        <button>Ask</button>
+      </div>
+      <p id="reply" role="status"></p>
+    </form>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

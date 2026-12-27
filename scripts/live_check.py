@@ -1,0 +1,82 @@
+"""Runs the demo against a live URL and records the real pass rate, including failures.
+
+    python scripts/live_check.py https://YOUR-APP.run.app
+"""
+
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+BASE = sys.argv[1].rstrip("/") + "/api"
+
+
+def call(path, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(BASE + path, data, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=300) as response:
+        text = response.read().decode()
+    return text if path.endswith("/stream") else json.loads(text)
+
+
+def expect(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def last(state, kind):
+    return [e["data"] for e in state["events"] if e["type"] == kind][-1]
+
+
+def story(business, leak, refusal=None, decision=None):
+    def check():
+        run = call("/runs", {"business_id": business, "suspect": "weather"})["run_id"]
+        call(f"/runs/{run}/stream")
+        state = call(f"/runs/{run}")
+        expect(last(state, "verdict")["chosen"] == leak, f"wrong leak: {last(state, 'verdict')['chosen']}")
+        if leak is None:
+            expect(state["status"] == "NO_ACTION", "it should not make an offer")
+            return state["engine"]
+        if refusal:
+            call(f"/runs/{run}/refuse", {"text": refusal})
+            call(f"/runs/{run}/stream")
+            state = call(f"/runs/{run}")
+            expect(last(state, "offer")["summary"]["discount_pct"] <= 15, "the refusal was ignored")
+        call(f"/runs/{run}/approve", {"plan_version": last(state, "offer")["plan_version"]})
+        call(f"/runs/{run}/next", {})
+        call(f"/runs/{run}/stream")
+        state = call(f"/runs/{run}")
+        expect(last(state, "result")["decision"] == decision, f"wrong decision: {last(state, 'result')['decision']}")
+        return state["engine"]
+    return check
+
+
+checks = [("Restaurant: rain cleared, offer refused, repaired, tried and narrowed",
+           story("restaurant", "lost_customers", "15% se zyada nahi, budget 40 hazar", "NARROW"))] * 5 + [
+    ("Salon: the agent stops its own failed offer", story("salon", "quiet_day", None, "STOP")),
+    ("Clothing shop: a smaller discount earns more", story("clothing", "discounts", None, "KEEP")),
+    ("Tea house: rain is guilty, so no money is spent", story("tea", None)),
+]
+lines, passed = [], 0
+for number, (name, check) in enumerate(checks, 1):
+    began = time.time()
+    try:
+        engine, result = check(), "Pass"
+        passed += 1
+    except (AssertionError, KeyError, IndexError, OSError, ValueError) as error:
+        engine, result = "-", f"FAIL: {error}"
+    lines.append(f"| {number} | {name} | {result} | {engine} | {time.time() - began:.1f} s |")
+    print(lines[-1])
+
+report = "\n".join([
+    "# Live test results", "",
+    f"- URL: {sys.argv[1]}", f"- Date: {time.strftime('%Y-%m-%d %H:%M %z')}", f"- Passed: {passed} of {len(checks)}",
+    "", "`gemini` means Gemini chose the steps. `rules` and `fallback` mean the rule-based planner did.", "",
+    "| # | Test | Result | Engine | Time |", "|---|---|---|---|---|", *lines, ""])
+out = Path(__file__).resolve().parent.parent / "results" / "test_results.md"
+out.parent.mkdir(exist_ok=True)
+out.write_text(report)
+print(f"\n{passed} of {len(checks)} passed. Saved to {out}")
+sys.exit(passed != len(checks))

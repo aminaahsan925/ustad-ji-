@@ -1,0 +1,184 @@
+# Izafa
+
+**Attach it to any business. It finds the biggest leak in the sales, fixes it, then puts its own fix on trial.**
+
+GDG Peshawar BuildSprint 2026, Category 2: Merchant Growth. By Amina Abru.
+
+"Izafa" means growth in Urdu. The sample businesses use mock data. Nothing is ever sent to a customer.
+
+## What it does
+
+1. **Listens.** The owner says what he thinks is wrong. The agent tests that theory fairly.
+2. **Finds the leak.** It checks the weather, lost customers, discounts that lose money and quiet days, then sizes each leak in rupees.
+3. **Makes an offer.** Margin Guardian blocks anything outside the owner's limits, including the agent's own ideas.
+4. **Listens again.** The owner can refuse in English or Roman Urdu: "15% se zyada nahi, budget 40 hazar".
+5. **Runs a fair trial.** After approval, one customer in three is held back and gets no offer.
+6. **Judges itself.** It compares both groups to find the real extra profit, then keeps, narrows or stops its own offer. It can only shrink an approved offer, never grow it.
+
+The same code reaches four different endings:
+
+| Business | Leak | How it ends |
+|---|---|---|
+| Restaurant | 214 customers stopped coming. Rain explains only 2.1% of the drop | The offer works for some, so it is narrowed |
+| Salon | Tuesdays sell Rs 18,000, a typical day Rs 45,000 | People only moved their visit to Tuesday. The offer is stopped |
+| Clothing shop | A 40% sale raised sales 12% but cut profit 60% | 20% off earns more, so it is kept |
+| Tea house | None worth fixing. Rain explains 93.7% of the drop | "Keep your money" |
+
+## Run it
+
+Needs Python 3.11 or newer.
+
+```
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+uvicorn app.main:app --reload
+```
+
+Open http://localhost:8000. API docs are at http://localhost:8000/docs.
+
+No key or internet is needed: without Gemini, a rule-based planner runs the same tools and the page says so.
+
+## Test it
+
+```
+python -m pytest
+```
+
+The same tests run on PostgreSQL. Use an empty test database, because its tables are deleted:
+
+```
+TEST_DATABASE_URL=postgresql://user@localhost/test python -m pytest
+```
+
+## Deploy to Cloud Run
+
+Use the Participant Guide's commands if they differ from these.
+
+```
+gcloud config set project YOUR_PROJECT_ID
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com aiplatform.googleapis.com
+
+gcloud iam service-accounts create izafa-agent
+gcloud projects add-iam-policy-binding YOUR_PROJECT_ID \
+  --member="serviceAccount:izafa-agent@YOUR_PROJECT_ID.iam.gserviceaccount.com" \
+  --role="roles/aiplatform.user"
+
+gcloud run deploy izafa --source . --region us-central1 \
+  --allow-unauthenticated --max-instances 1 --timeout 300 \
+  --service-account izafa-agent@YOUR_PROJECT_ID.iam.gserviceaccount.com \
+  --set-env-vars GOOGLE_CLOUD_PROJECT=YOUR_PROJECT_ID,GOOGLE_CLOUD_LOCATION=global,GEMINI_MODEL=YOUR_MODEL
+```
+
+`YOUR_MODEL` is a fast Gemini model that your project can use and that supports function calling.
+
+Then open the URL in an Incognito window and check that the steps say **"Steps chosen by: Gemini"**. If they say "Rule-based fallback", read the service logs: the model name or the permission is usually wrong.
+
+Record the live results for your submission:
+
+```
+python scripts/live_check.py https://YOUR-APP.run.app
+```
+
+### One server or many
+
+Without `DATABASE_URL`, data is stored in a file on one server. Keep `--max-instances 1`, and expect runs and uploads to be cleared when it restarts.
+
+With a PostgreSQL address, every server shares the same data. Store the address in Secret Manager, because it contains a password:
+
+```
+gcloud services enable secretmanager.googleapis.com
+gcloud secrets create izafa-db --data-file=FILE_WITH_THE_ADDRESS
+gcloud secrets add-iam-policy-binding izafa-db \
+  --member="serviceAccount:izafa-agent@YOUR_PROJECT_ID.iam.gserviceaccount.com" \
+  --role="roles/secretmanager.secretAccessor"
+gcloud run services update izafa --region us-central1 \
+  --max-instances 10 --set-secrets DATABASE_URL=izafa-db:latest
+```
+
+Each server opens up to 5 connections (`DB_POOL_SIZE`), so 10 servers need up to 50.
+
+**Measured locally:** 3 app servers and PostgreSQL 16 sharing a 2-core machine, without Gemini. 100 owners ran the whole story at the same time in 48 seconds with no failures. Repeat it with `scripts/load_test.py`.
+
+## How it works
+
+```
+app/domain/   pure Python: sales overview, leaks, offer maths, Margin Guardian, trial, refusals, simulator
+app/data/     database, sample businesses, file import
+app/agent/    tools, planners, runner, wording checks, run history, live offer
+app/api/      endpoints
+static/       the page
+```
+
+- **Gemini** chooses the next tool, picks its inputs, reads the owner's refusal and writes explanations.
+- **Python** does all the maths. Gemini's text is rejected if it contains its own numbers.
+- **The server** decides which tools are allowed, and checks every limit again at approval.
+- **The simulator** plays the customers, because mock customers cannot visit. Its chances are hidden from the agent, which only sees who bought.
+
+### Formulas
+
+```
+discount  = min(full_bill * discount_pct, discount_cap)
+net       = full_bill - discount
+margin    = (net - cost of goods - gift) / net
+max_cost  = people offered * (discount_cap + gift)
+
+expected without the offer = held-back profit per person * people offered
+real extra profit          = profit from people offered - expected without the offer
+```
+
+- **Lost customer:** at least 2 visits before and none after. The file is split where a well-used offer ended, otherwise in the middle.
+- **Discount leak:** margin below the owner's limit on a running offer.
+- **Quiet day:** sells less than 60% of a typical day.
+- **Weather is guilty** only if it explains at least 60% of the drop and 3 times more than everything else.
+- **Leaks under 5% of sales** are left alone.
+
+## API
+
+| Method | Path | Request body |
+|---|---|---|
+| GET | `/api/health` | |
+| GET | `/api/businesses` and `/api/businesses/{id}` | |
+| POST | `/api/businesses` | Business details plus `csv`, see below |
+| GET | `/api/example.csv` | |
+| POST | `/api/runs` | `{"business_id": "restaurant", "suspect": "weather"}` |
+| GET | `/api/runs/{id}` | |
+| GET | `/api/runs/{id}/stream?after=0` | |
+| POST | `/api/runs/{id}/refuse` | `{"text": "15% se zyada nahi, budget 40 hazar"}` |
+| POST | `/api/runs/{id}/approve` | `{"plan_version": 3}` |
+| POST | `/api/runs/{id}/next` | Simulates two weeks |
+| POST | `/api/runs/{id}/ask` | `{"question": "Was it the rain?"}` |
+| GET | `/api/runs/{id}/campaign` | |
+| POST | `/api/runs/{id}/redeem` | `{"code": "2AKG92", "bill": 1500}` |
+| POST | `/api/runs/{id}/stop` | |
+
+`suspect` is `weather`, `competitor`, `lost_customers`, `discounts` or `quiet_day`.
+
+The stream does the agent's work and sends each step as a server-sent event. Open it after starting a run, after a refusal and after `next`. Full request and response shapes are at `/docs` when the app is running.
+
+### Upload format
+
+One row per sale, at least 4 weeks, up to 20,000 rows and 2 MB. Uploads are deleted after 7 days.
+
+| Column | Values |
+|---|---|
+| date | `2026-11-21` |
+| customer | Any code. It is replaced by a number and never stored |
+| amount | Rupees paid |
+| offer (optional) | Name of the offer used |
+| discount (optional) | Percentage, such as `40` |
+| weather (optional) | `rain` or `dry` |
+
+## Limits
+
+- The two weeks after approval are simulated. With a real business, they would come from real sales.
+- It does not promise higher sales. It tests an offer and shows what really changed.
+- Small groups give an early sign, not proof, and the page says so.
+- It sees sales and customers only, not competitors, staff, rent or suppliers.
+- Margin is after the cost of goods only.
+- There are no user accounts. Anyone with the private link to an upload or a run can open it, so real customers would need sign-in first.
+
+## Credits
+
+- Open source: FastAPI, Uvicorn, Google Gen AI SDK, Psycopg, pytest, HTTPX. Fonts: Bricolage Grotesque and Gulzar.
+- The first version of this code was written with help from Claude (Anthropic), during the event.

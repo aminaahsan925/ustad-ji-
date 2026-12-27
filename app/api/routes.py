@@ -1,0 +1,221 @@
+"""HTTP endpoints. They validate and delegate; the rules live in the runner and domain layers."""
+
+import hashlib
+import json
+import uuid
+
+import anyio
+from anyio import to_thread
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import PlainTextResponse, StreamingResponse
+
+from app import schemas
+from app.agent import campaign, store
+from app.agent.questions import answer
+from app.agent.runner import WORKING, Runner, TooMany
+from app.config import settings
+from app.data import importer, repository as repo
+from app.data.db import is_postgres, tx
+from app.domain.overview import Book, week_of
+
+router = APIRouter(prefix="/api")
+runner = Runner()
+
+
+def _visitor(request: Request) -> str:
+    """A short hash of the caller's address, used only for the hourly limit."""
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+    address = forwarded or (request.client.host if request.client else "unknown")
+    return hashlib.sha256(address.encode()).hexdigest()[:12]
+
+
+def _run_or_404(run_id: str) -> dict:
+    with tx(write=False) as db:
+        run = store.get_run(db, run_id)
+    if run is None:
+        raise HTTPException(404, "Run not found. Start a new one.")
+    return run
+
+
+@router.get("/health")
+def health() -> dict:
+    return {"status": "ok", "businesses": len(repo.samples()),
+            "database": "postgresql" if is_postgres() else "sqlite",
+            "gemini": "configured" if runner.gemini_on else "off, using rule-based planner"}
+
+
+# Businesses
+
+def _overview(b: dict) -> dict:
+    """What the owner can see before the agent starts. It never hints at the leak."""
+    book = Book(repo.sales(b["business_id"]), repo.weather(b["business_id"]), repo.limits(b["business_id"]))
+    weeks = {w: 0 for w in book.weeks}
+    for s in book.sales:
+        weeks[week_of(s["date"])] += s["amount"]
+    return {
+        "business_id": b["business_id"], "title": b["title"], "is_sample": bool(b["is_sample"]),
+        "sales_before": book.sales_before, "sales_now": book.sales_after,
+        "change_pct": round(100 * (book.sales_after - book.sales_before) / book.sales_before, 1),
+        "weeks": [{"start": str(w), "sales": total} for w, total in weeks.items()], "limits": book.limits,
+    }
+
+
+@router.get("/businesses")
+def businesses() -> list[dict]:
+    """The sample businesses. Uploaded ones are private to whoever holds their link."""
+    return [_overview(b) for b in repo.samples()]
+
+
+@router.get("/businesses/{business_id}")
+def get_business(business_id: str) -> dict:
+    found = repo.get_business(business_id)
+    if found is None:
+        raise HTTPException(404, "Business not found. Uploads are deleted after 7 days.")
+    return _overview(found)
+
+
+@router.post("/businesses", status_code=201)
+def add_business(body: schemas.NewBusiness) -> dict:
+    if len(body.csv.encode()) > settings.max_csv_bytes:
+        raise HTTPException(413, "The file is larger than 2 MB.")
+    try:
+        rows, weather = importer.parse(body.csv)
+    except importer.BadFile as error:
+        raise HTTPException(422, {"message": "The file needs fixing", "problems": error.problems}) from None
+    with tx() as db:
+        if importer.uploads_today(db) >= settings.uploads_per_day:
+            raise TooMany("Today's upload limit has been reached. Please try again tomorrow.")
+        importer.delete_expired(db)
+        business_id = importer.save(db, body.name, body.model_dump(exclude={"name", "csv"}), rows, weather)
+    return get_business(business_id)
+
+
+@router.get("/example.csv", response_class=PlainTextResponse)
+def example_file() -> PlainTextResponse:
+    return PlainTextResponse(importer.export_csv("clothing"), media_type="text/csv",
+                             headers={"Content-Disposition": 'attachment; filename="example_sales.csv"'})
+
+
+# Runs
+
+@router.post("/runs", status_code=201)
+def start_run(body: schemas.StartRun, request: Request) -> dict:
+    if repo.get_business(body.business_id) is None:
+        raise HTTPException(404, "Business not found")
+    return get_run(runner.start(body.business_id, body.suspect, _visitor(request)))
+
+
+@router.get("/runs/{run_id}")
+def get_run(run_id: str) -> dict:
+    run = _run_or_404(run_id)
+    with tx(write=False) as db:
+        events = store.events_after(db, run_id, 0)
+        plans = [{"version": p["version"], "state": p["state"], "summary": p["summary"], "review": p["review"]}
+                 for p in store.plans(db, run_id)]
+    public = {k: run[k] for k in ("run_id", "business_id", "suspect", "status", "trial_round", "limits", "engine")}
+    return public | {"plans": plans, "events": events}
+
+
+@router.get("/runs/{run_id}/stream")
+async def stream(run_id: str, request: Request, after: int = 0) -> StreamingResponse:
+    """Server-sent events. Replays saved events after `after`, then continues unfinished work.
+
+    The agent works inside this request because Cloud Run may pause the CPU between requests.
+    If another server is already working on the run, this one follows along, and takes over
+    if that server disappears.
+    """
+    await to_thread.run_sync(_run_or_404, run_id)
+    last_id = request.headers.get("last-event-id", "")
+    start = max(after, int(last_id) if last_id.isdecimal() else 0)
+    me = uuid.uuid4().hex
+
+    def saved(position: int) -> tuple[str, list[dict]]:
+        with tx(write=False) as db:
+            status = store.get_run(db, run_id)["status"]  # read first, so no late event can be missed
+            return status, store.events_after(db, run_id, position)
+
+    def work() -> bool:
+        with tx() as db:
+            if not store.take_lease(db, run_id, me):
+                return False
+        try:
+            runner.advance(run_id, me)
+        except store.LostLease:
+            return False
+        return True
+
+    def release() -> None:
+        with tx() as db:
+            store.drop_lease(db, run_id, me)
+
+    async def events():
+        position = start
+        try:
+            while True:
+                status, batch = await to_thread.run_sync(saved, position)
+                for e in batch:
+                    position = e["seq"]
+                    yield f"id: {e['seq']}\nevent: {e['type']}\ndata: {json.dumps(e['data'])}\n\n"
+                if status not in WORKING:
+                    yield f"event: done\ndata: {json.dumps({'status': status})}\n\n"
+                    return
+                if not await to_thread.run_sync(work):
+                    yield ": waiting\n\n"
+                    await anyio.sleep(0.5)
+        finally:
+            with anyio.CancelScope(shield=True):
+                await to_thread.run_sync(release)
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@router.post("/runs/{run_id}/refuse")
+def refuse(run_id: str, body: schemas.Refuse) -> dict:
+    _run_or_404(run_id)
+    """The owner's own words, in English or Roman Urdu. The agent replans when the stream is opened again."""
+    return runner.refuse(run_id, body.text)
+
+
+@router.post("/runs/{run_id}/approve")
+def approve(run_id: str, body: schemas.Approve) -> dict:
+    _run_or_404(run_id)
+    return runner.approve(run_id, body.plan_version)
+
+
+@router.post("/runs/{run_id}/ask")
+def ask(run_id: str, body: schemas.Ask) -> dict:
+    _run_or_404(run_id)
+    with tx(write=False) as db:
+        results = {s["tool"]: s["result"] for s in store.steps(db, run_id) if s["result"] is not None}
+        plans = store.plans(db, run_id)
+    current = next((p["summary"] for p in reversed(plans) if p["state"] in ("proposed", "approved")), None)
+    return answer(body.question, results, current)
+
+
+# The live offer
+
+@router.post("/runs/{run_id}/next")
+def next_two_weeks(run_id: str) -> dict:
+    """Simulates two weeks. Open the stream again to watch the agent judge its own offer."""
+    _run_or_404(run_id)
+    return campaign.two_weeks_pass(run_id)
+
+
+@router.get("/runs/{run_id}/campaign")
+def get_campaign(run_id: str) -> dict:
+    _run_or_404(run_id)
+    return campaign.view(run_id)
+
+
+@router.post("/runs/{run_id}/redeem")
+def redeem(run_id: str, body: schemas.Redeem) -> dict:
+    """The cashier's check. A code works once, on a bill that is large enough and on the right day."""
+    _run_or_404(run_id)
+    return campaign.redeem(run_id, body.code, body.bill)
+
+
+@router.post("/runs/{run_id}/stop")
+def stop(run_id: str) -> dict:
+    _run_or_404(run_id)
+    return campaign.stop(run_id)
