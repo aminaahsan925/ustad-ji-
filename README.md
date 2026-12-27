@@ -93,6 +93,10 @@ Record the live results for your submission:
 python scripts/live_check.py https://YOUR-APP.run.app
 ```
 
+### Vercel, as a second copy
+
+Import the GitHub repo in Vercel and add a PostgreSQL database, so that `DATABASE_URL` is set. Without it, runs can disappear between requests. This copy uses the rule-based planner, because Gemini signs in through the Cloud Run service account.
+
 ### One server or many
 
 Without `DATABASE_URL`, data is stored in a file on one server. Keep `--max-instances 1`, and expect runs and uploads to be cleared when it restarts.
