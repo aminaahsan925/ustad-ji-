@@ -149,7 +149,7 @@ async function type() {
   while (lines.length) {
     const [line, bad] = lines.shift(), item = el("li", { className: bad ? "bad" : "" });
     $("log").append(item);
-    while ($("log").children.length > 6) $("log").firstChild.remove();
+    while ($("log").children.length > 2) $("log").firstChild.remove();
     for (let i = 1; i <= line.length && !window.calm; i++) {
       item.textContent = line.slice(0, i) + "_";
       await new Promise((r) => setTimeout(r, lines.length > 2 ? 6 : 22));
@@ -199,6 +199,7 @@ function tick() {
   $("lost").textContent = rs(loss.month * (1 - (1 - up) ** 3));
   // Approval stops the loss and runs it back to zero. What really came back is shown only once it is measured.
   const rewind = loss.back ? Math.max(0, 1 - (performance.now() - loss.back) / 3500) : 1, until = loss.back ? (loss.back - loss.since) / 1000 : passed;
+  $("lost-now").hidden = !loss.back && loss.won === null;
   $("lost-now").textContent = loss.won !== null ? `${rs(loss.won)} real profit won back` : `Rs ${((loss.month / 28 / 86400) * until * rewind).toFixed(2)} ${loss.back ? "running back" : "gone since you opened this"}`;
   pulse();
   setTimeout(tick, window.calm ? 1000 : up < 1 || loss.back ? 40 : 100);
@@ -1065,13 +1066,24 @@ gsap.registerPlugin(ScrollTrigger);
 const moved = () => document.dispatchEvent(new Event("scene"));
 gsap.timeline({ scrollTrigger: { trigger: "header", start: "top top", end: "bottom 15%", scrub: 1.2 }, onUpdate: moved })
   .to(window.flight, { into: 1, ease: "none", duration: 1 }, 0)
-  .to("header .wrap", { autoAlpha: 0, y: -90, filter: "blur(14px)", ease: "none", duration: 0.45 }, 0);
+  .to("header .wrap", { autoAlpha: 0, y: -90, ease: "none", duration: 0.45 }, 0);
 gsap.to(window.flight, { out: 1, ease: "none", onUpdate: moved, scrollTrigger: { trigger: "#start", start: "top 95%", end: "top 25%", scrub: 1.2 } });
 for (const part of ["#choose", "#start"]) {
-  gsap.from(part, { opacity: 0, filter: "blur(16px)", ease: "none", scrollTrigger: { trigger: part, start: "top 98%", end: "top 62%", scrub: 0.8 } });
+  gsap.from(part, { opacity: 0, y: 40, ease: "none", scrollTrigger: { trigger: part, start: "top 98%", end: "top 62%", scrub: 0.8 } });
 }
 
 // Loading screen: counts up while the data and the world get ready, and never holds the page for more than 9 seconds
+
+// Letters settle into place, like a sign being painted
+function scramble(node) {
+  const words = node.textContent, signs = "ابتجدسشقکلمنہی+=/", from = performance.now();
+  node.setAttribute("aria-label", words);
+  (function step() {
+    const k = (performance.now() - from) / 1100;
+    node.textContent = k >= 1 ? words : [...words].map((ch, i) => ch === " " || i / words.length < k * 1.35 - 0.35 ? ch : signs[Math.floor(Math.random() * signs.length)]).join("");
+    if (k < 1) requestAnimationFrame(step);
+  })();
+}
 
 const started = performance.now();
 let count = 0, entered = false;
@@ -1084,17 +1096,17 @@ document.addEventListener("world", () => ScrollTrigger.refresh());
   $("loader").style.setProperty("--done", count / 100);
   if (count < 100) return setTimeout(loading, 16);
   // Browsers allow sound only after a click, so the visitor chooses at the door. A saved page opens at once.
-  if (!window.calm && !location.hash && !window.slowTest && !entered) {
+  if (!window.calm && !location.hash && (!window.slowTest || window.testDust) && !entered) {
     if ($("enter").hidden) {
       $("enter").hidden = false;
-      const go = (on) => { entered = true; if (on) setSound(true); loading(); };
+      const go = (on) => { entered = true; if (on) setSound(true); document.dispatchEvent(new Event("enter")); loading(); };
       $("with-sound").onclick = () => go(true);
       $("no-sound").onclick = () => go(false);
-      $("with-sound").focus({ preventScroll: true });
     }
     return;
   }
   document.body.classList.add("ready");
+  if (!window.calm && !location.hash) setTimeout(() => document.querySelectorAll("h1 span, h1 b").forEach(scramble), 6900);
   loss.since = performance.now();
   moved();
   setTimeout(() => $("loader").remove(), 1600);

@@ -197,12 +197,12 @@ ul.error { padding-left: 2.5rem; }
 }
 
 /* Movement. The animation button adds .calm, which stops all of it. */
-@keyframes ink { from { opacity: 0; filter: blur(6px); } }
-@keyframes land { from { opacity: 0; filter: blur(22px); transform: translateY(2.5rem); } }
+@keyframes ink { from { opacity: 0; } }
+@keyframes land { from { opacity: 0; } }
 @keyframes stamp { from { opacity: 0; transform: rotate(4deg) scale(2.6); } 60% { opacity: 1; transform: rotate(-10deg) scale(.94); } }
 @keyframes fill { from { width: 0; } }
 @keyframes dots { from { width: 0; } }
-h1 { animation: land 1.6s 6.6s cubic-bezier(.2, .8, .3, 1) backwards; }
+h1 { animation: land .5s 6.9s cubic-bezier(.2, .8, .3, 1) backwards; }
 .tag { animation: ink 1.2s 7.4s ease-out backwards; }
 .begin { animation: ink 1.2s 1.2s ease-out backwards; }
 body:not(.ready) :is(h1, .tag, .begin) { animation-play-state: paused; }
@@ -220,6 +220,12 @@ body:not(.ready) :is(h1, .tag, .begin) { animation-play-state: paused; }
 #percent { font: 600 1.125rem/1 var(--type); font-variant-numeric: tabular-nums; }
 #loader i { width: 12rem; height: 1px; background: var(--gold); transform: scaleX(var(--done, 0)); transform-origin: left; }
 .hud, .room { transition: opacity 1.5s 1s; }
+#counter { animation: ink 1.2s 7.6s ease-out backwards; }
+body:not(.ready) #counter { animation-play-state: paused; }
+.dust #loader { background: none; }
+.dust:not(.ready) header { visibility: hidden; }
+.dust #loader img { opacity: 0; animation: none; }
+.dust.ready #loader { transition-duration: .4s; }
 body:not(.ready) :is(.hud, .room) { opacity: 0; }
 
 /* Big businesses */
