@@ -50,7 +50,7 @@ function showError(message) {
 
 // The 3D world draws whatever is in this object. See stage.js.
 
-window.scene = { name: null, title: "", glow: 1, weeks: [], normal: 0, view: null, rain: false, scan: false, ghosts: [], thaw: 0, stay: null, tag: null, days: null, quiet: 0, gate: "closed", flow: false, burst: 0, raised: 0, map: null };
+window.scene = { own: true, name: null, title: "", glow: 1, weeks: [], normal: 0, view: null, rain: false, scan: false, ghosts: [], thaw: 0, stay: null, tag: null, days: null, quiet: 0, gate: "closed", flow: false, burst: 0, raised: 0, map: null };
 const VIEW = { lost_customers: "ice", discounts: "tag", quiet_day: "days" };
 const SHORT = { discounts: "Losing discount", quiet_day: "Quiet day" };
 let fixedBefore = new Set(); // leaks closed earlier in this journey
@@ -81,7 +81,7 @@ const shortDay = (day) => new Date(day + "T00:00").toLocaleDateString("en-GB", {
 // Ustad Ji's voice: short recorded lines in Hindi and Urdu, with the same words as a caption. Nothing plays until the visitor turns sound on.
 
 const LINES = {
-  hello: "Arey arey arey! Fikar na karo bachon! Main dekhta hoon.", network: "Arey baap re! Itni saari branchein? Chalo, chai mangwao. Ek ek ko dekhta hoon.",
+  hello: "Arey arey arey! Fikar na karo bachon! Main hoon Ustad Ji. Sales gir gayi? Main dekhta hoon!", network: "Arey baap re! Itni saari branchein? Chalo, chai mangwao. Ek ek ko dekhta hoon.",
   branch: "Pakar liya! Paison ka chor yahan chhupa baitha tha.", look: "Thehro thehro! Pehle moonchon ko taao dene do. Phir hisaab dekhta hoon.",
   lost: "Haaye haaye! Purane gahak to aise ghayab hue, jaise shaadi mein khana!", deal: "Yeh discount hai, ya khairaat? Saara paisa to yahi kha raha hai!",
   quiet: "Is din to dukaan mein makkhi bhi nahi aati!", rain: "Qasoor baadalon ka hai janab! Paise jeb mein rakho, aur chhatri le lo!",
@@ -196,6 +196,7 @@ function pulse() {
 const loss = { month: 0, since: performance.now(), back: 0, won: null };
 function tick() {
   const passed = (performance.now() - loss.since) / 1000, up = window.calm ? 1 : Math.min(1, passed / 2.4);
+  $("lost-who").textContent = `${window.scene.view === "map" && company ? company.title : window.scene.own ? "Example shop" : window.scene.title} lost this month`;
   $("lost").textContent = rs(loss.month * (1 - (1 - up) ** 3));
   // Approval stops the loss and runs it back to zero. What really came back is shown only once it is measured.
   const rewind = loss.back ? Math.max(0, 1 - (performance.now() - loss.back) / 3500) : 1, until = loss.back ? (loss.back - loss.since) / 1000 : passed;
@@ -717,7 +718,7 @@ const WRONG = {
 const STEP = {
   examine_shop(r) {
     const b = businesses.find((x) => x.business_id === r.shop);
-    if (b) { visit(b); setScene({ view: "shop", scan: true }); }
+    if (b) { visit(b); setScene({ own: false, view: "shop", scan: true }); }
     const rain = r.weather === "CLEARED" ? `Rain explains only ${r.rain_pct}% of the drop, so I rejected that clue. ` : "";
     log(`${r.shop_title}: ${r.leak ? r.leak_name.toLowerCase() : "nothing to fix"}`, Boolean(r.leak));
     if (rain) log("Rain theory: rejected");
@@ -995,6 +996,7 @@ function open(b) {
   reset();
   fixedBefore = new Set();
   history.replaceState(null, "", b.is_sample && !b.company ? location.pathname : "#b-" + b.business_id);
+  setScene({ own: false });
   drawBusiness(b);
   toStory();
   ScrollTrigger.refresh();

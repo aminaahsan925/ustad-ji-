@@ -271,19 +271,13 @@ function start() {
     d.scale.set(between(0.75, 1.15), between(0.6, 1.1), between(0.75, 1.15));
     colourful(m, i);
   }, shop);
-  many(new THREE.SphereGeometry(0.1, 12, 10), paint(0xf08a24, { roughness: 0.55 }), 74, (d, i) => { // oranges in crates outside
+  many(new THREE.BoxGeometry(0.15, 0.12, 0.15), paint(0xb08452, { roughness: 0.85 }), 74, (d, i) => { // parcels in crates outside: any kind of shop
     const crate = i % 2, k = Math.floor(i / 2);
     d.position.set((crate ? 2.35 : -2.4) + (k % 6 - 2.5) * 0.17 + between(-0.02, 0.02), 0.62 + (k > 24 ? 0.13 : 0), 3.2 + (Math.floor(k / 6) % 4) * 0.17);
   }, shop);
   for (const x of [-2.4, 2.35]) { const c = box(1.2, 0.55, 0.85, using(teak, 1, 0.5), x, 0.3, 3.45, shop); c.rotation.x = 0.06; }
   many(new THREE.SphereGeometry(0.3, 16, 12), paint(0xb9a47c), 5, (d, i) => { d.position.set([2, 2.5, 2.2, -2.6, -2.3][i], [0.3, 0.3, 0.75, 0.3, 0.3][i], [1.6, 1.5, 1.4, 1.7, 1.2][i]); d.scale.set(1, 1.15, 0.85); }, shop);
-  const kettle = new THREE.Group();
-  kettle.position.set(-1.7, 1.03, 0.2);
-  shop.add(kettle);
   const steel = paint(0xb8bcc0, { metalness: 0.9, roughness: 0.28 });
-  mesh(new THREE.LatheGeometry([[0, 0], [0.2, 0], [0.24, 0.1], [0.2, 0.26], [0.1, 0.34], [0, 0.36]].map(([x, y]) => new THREE.Vector2(x, y)), 24), steel, 0, 0, 0, kettle);
-  const spout = mesh(new THREE.CylinderGeometry(0.025, 0.05, 0.3, 10), steel, 0.27, 0.2, 0, kettle);
-  spout.rotation.z = -0.9;
   const lampLook = lit(LAMP);
   for (const [x, z] of [[-1.2, 1.6], [1.2, 1.6], [0, -1.2]]) {
     box(0.015, 0.7, 0.015, paint(0x111111), x, 2.9, z, shop);
@@ -629,7 +623,7 @@ function start() {
 
   // Dust in the light, steam, rain and money
   const motes = points(phone ? 160 : 420, 0xffe2bd, 0.035, () => [between(-9, 9), between(0.1, 6.5), between(-15, 15)]);
-  const steam = Array.from({ length: 7 }, (_, i) => { const s = glow(0xffe6cc, 0.5, 0, 0, 0, shop, 0); s.userData.k = i / 7; return s; });
+  const steam = Array.from({ length: 0 }, (_, i) => { const s = glow(0xffe6cc, 0.5, 0, 0, 0, shop, 0); s.userData.k = i / 7; return s; });
   const mist = Array.from({ length: phone ? 7 : 14 }, (_, i) => { const m = glow(0x8fb0bd, 1, 0, 0, 0, world, 0); m.scale.set(11 + (i % 4) * 3, 2.6, 1); m.userData = { x: (i * 7.3) % 22, z: 5 - i * 3.8, y: 0.35 + (i % 3) * 0.3 }; return m; });
   const DROPS = phone ? 260 : 620, drops = new Float32Array(DROPS * 6), wetSeeds = Array.from({ length: DROPS }, () => [between(-9, 9), random() * 10, between(0, 17)]);
   const rain = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(drops, 3)), new THREE.LineBasicMaterial({ color: 0xb9d3de, transparent: true, opacity: 0 }));
@@ -1008,11 +1002,20 @@ function start() {
   const ease = (from, to, speed, dt) => still ? to : from + (to - from) * (1 - Math.exp(-speed * dt));
   const colour = new THREE.Color(), cold = new THREE.Color(ICE), hot = new THREE.Color(WARM);
 
+  // Until a business is chosen this is Ustad Ji's own office. Then he stands in front of that business.
+  let hung = "";
+  function hang(s) {
+    const [urdu, english] = s.own ? ["استاد جی", "AI SALES AGENT"] : [URDU[s.name] || s.title, s.title];
+    if (hung === english) return;
+    hung = english;
+    sign.material.map?.dispose();
+    sign.material.map = sign.material.emissiveMap = signboard(urdu, "#0f3b3a", 5.5, english);
+    sign.material.needsUpdate = true;
+  }
+
   function build(s) {
     opened = s.name;
-    sign.material.map?.dispose();
-    sign.material.map = sign.material.emissiveMap = signboard(URDU[s.name] || s.title, "#0f3b3a", 5.5, s.title);
-    sign.material.needsUpdate = true;
+    hang(s);
     for (const old of [pile, rings]) if (old) { valley.remove(old); old.dispose(); }
     const n = s.weeks.length, gap = Math.min(0.8, 5.6 / n), top = Math.max(...s.weeks), full = 38, r = gap * 0.4;
     stacks = s.weeks.map((sales, i) => ({ x: (i - (n - 1) / 2) * gap, z: Math.sin(i * 2.1) * 0.12, coins: Math.round((full * sales) / top), miss: Math.max(0, Math.round((full * (s.normal - sales)) / top)) }));
@@ -1217,7 +1220,11 @@ function start() {
     lanternGlow.material.opacity = 0.4 * flicks;
     him.talk = Math.max(0, him.talk - dt);
     says.hidden = !him.talk || still;
-    if (!says.hidden) { if (says.textContent !== him.words) says.textContent = him.words; float(says, spot.set(him.x, him.floor + (narrow ? 2.2 : 2.35), him.z), w, h, wide, 0, wide && into < 0.5 ? w : 0); }
+    if (!says.hidden) { if (says.textContent !== him.words) says.textContent = him.words; {
+      // On the first screen it sits in the empty street, or above the shop on a phone, so it never covers the sign
+      if (wide && into < 0.5) says.style.transform = `translate(${w - says.offsetWidth - w * 0.04}px, ${h - says.offsetHeight - 40}px)`;
+      else float(says, spot.set(him.x, him.floor + (narrow ? (name === "hero" ? 4.9 : 2.2) : 2.35), him.z), w, h, wide, 0, 0);
+    } }
   }
 
   // Click the word, or Ustad Ji
@@ -1236,6 +1243,7 @@ function start() {
     const s = window.scene, t = still ? 2 : now;
     if (!s?.name) return;
     if (s.name !== opened) build(s);
+    hang(s);
     const waiting = !document.body.classList.contains("ready");
     if (begun === null || waiting) begun = now;
     const age = now - begun;

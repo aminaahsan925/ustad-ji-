@@ -61,6 +61,8 @@ function ustad(x, y, u, t, walk, dir, up) {
   c.globalCompositeOperation = "lighter"; glow(...spot, u * 1.5, "#ffa64d", 0.2 + Math.sin(t * 9) * 0.04); c.globalCompositeOperation = "source-over";
 }
 
+const lines = (words) => (w >= 960 ? [words] : words.match(/.{1,34}(\s|$)/g).map((l) => l.trim()));
+
 // A company with many branches, as lit towers on a dark table
 let grown = 0, grownFor = null;
 function model(s, t, dt, wide, calm, hidden, strip) {
@@ -83,7 +85,7 @@ function model(s, t, dt, wide, calm, hidden, strip) {
   const pick = list.find((b) => b.branch_id === s.map.pick?.id);
   if (pick) note(s.map.pick.lines, pick.x, pick.y - size * 2.3, "#ffb59a");
   ustad(mid - size * 5, base + size * (wide ? 2.6 : 3.4), size * (wide ? 1.25 : 1.1), t, 0, 1, 1);
-  if (saying && performance.now() < saying.until && !calm) note([saying.words], mid - size * 3, base, "#ffe2b4");
+  if (saying && performance.now() < saying.until && !calm) note(lines(saying.words), mid - size * 3, base, "#ffe2b4");
 }
 
 function frame(dt) {
@@ -138,7 +140,7 @@ function frame(dt) {
     for (let i = 0; i < 12; i++) box(sx - u * 2.7 + i * u * 0.45, floor - u * 2.5, u * 0.45, u * 0.5, i % 2 ? "#cfc2a4" : "#5e1a14");
     box(sx - u * 2.6, floor - u * 4.15, u * 5.2, u * 0.95, "#0f3b3a"); c.strokeStyle = "#e9b44c"; c.lineWidth = 2; c.strokeRect(sx - u * 2.52, floor - u * 4.07, u * 5.04, u * 0.79);
     c.font = `400 ${u * 0.6}px Anton, Impact, sans-serif`; c.textAlign = "center";
-    c.shadowColor = "#ff9a2e"; c.shadowBlur = 20 * lit; c.fillStyle = `rgba(255,226,184,${0.35 + 0.65 * lit})`; c.fillText(s.title.toUpperCase(), sx, floor - u * 3.45); c.shadowBlur = 0; c.textAlign = "left";
+    c.shadowColor = "#ff9a2e"; c.shadowBlur = 20 * lit; c.fillStyle = `rgba(255,226,184,${0.35 + 0.65 * lit})`; c.fillText((s.own ? "Ustad Ji, AI sales agent" : s.title).toUpperCase(), sx, floor - u * 3.45, u * 4.7); c.shadowBlur = 0; c.textAlign = "left";
   }
 
   // SALES drops from the sky, stands, and falls when the lights fail
@@ -237,7 +239,7 @@ function frame(dt) {
     if (walk) man.dir = Math.sign(gap); else man.dir = live ? 1 : -1;
     ustad(x(man.at), y, unit * (wide ? 1.6 : 1.35), t, walk, man.dir, live ? 1 : 0.4);
     if (!live && !walk && !greeted && !calm && age > 6 && s.normal) { greeted = true; window.speak("hello"); }
-    if (saying && performance.now() < saying.until && !calm) note([saying.words], x(man.at), y - unit * (wide ? 3.6 : 3), "#ffe2b4");
+    if (saying && performance.now() < saying.until && !calm) note(lines(saying.words), x(man.at), y - unit * (wide ? 3.6 : 3), "#ffe2b4");
   }
 
   // Snow or rain, and the agent's scan

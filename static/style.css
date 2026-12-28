@@ -42,9 +42,14 @@ a { color: inherit; font-weight: 600; }
 header .wrap { position: relative; width: 100%; padding: 1.25rem 1rem; color: #fff; }
 .solid header .wrap { height: 100%; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; }
 h1 { font: 400 clamp(1.875rem, 8.4vw, 4.5rem)/1.12 var(--poster); text-shadow: 0 2px 30px #000a; }
-.solid:not(.flat) h1 b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 h1 b { font-weight: inherit; }
 h1 span { display: block; color: var(--gold); }
+.kicker { margin-bottom: .5rem; padding: .375rem .75rem; border: 1px solid var(--gold); border-radius: 2rem; background: #05080c99; color: var(--gold); font: 600 .875rem/1.2 var(--type); }
+.what { max-width: 22rem; text-wrap: balance; padding: 0 1rem; text-align: center; font: 500 1.0625rem/1.4 var(--type); color: #f3f2ee; }
+.how { margin: .75rem 0 0; padding: 0; list-style: none; counter-reset: how; display: grid; gap: .75rem; }
+.how li { position: relative; padding-left: 2.5rem; counter-increment: how; }
+.how li::before { content: counter(how); position: absolute; left: 0; top: 0; color: var(--brass); font: 400 1.75rem/1 var(--poster); }
+.how b { display: block; }
 .tag { margin-top: .75rem; max-width: 30rem; font-size: .9375rem; text-shadow: 0 0 10px #000, 0 1px 3px #000; }
 .begin { display: inline-block; margin-top: 1.25rem; padding: 1rem 1.625rem; border-radius: 3px; background: var(--gold); color: var(--ink); font: 400 1.125rem/1 var(--poster); text-decoration: none; }
 header .begin { pointer-events: auto; }
@@ -203,9 +208,9 @@ ul.error { padding-left: 2.5rem; }
 @keyframes fill { from { width: 0; } }
 @keyframes dots { from { width: 0; } }
 h1 { animation: land .5s 6.9s cubic-bezier(.2, .8, .3, 1) backwards; }
-.tag { animation: ink 1.2s 7.4s ease-out backwards; }
+.tag, .kicker { animation: ink 1.2s 1.2s ease-out backwards; }
 .begin { animation: ink 1.2s 1.2s ease-out backwards; }
-body:not(.ready) :is(h1, .tag, .begin) { animation-play-state: paused; }
+body:not(.ready) :is(h1, .kicker, .tag, .begin) { animation-play-state: paused; }
 .card, .live, .passed, .owner { animation: ink .9s ease-out backwards; }
 .gate:has(.stamp) { animation: none; }
 .steps li { animation: ink .6s ease-out backwards; }
