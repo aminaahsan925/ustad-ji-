@@ -3,8 +3,6 @@
 Codes stay inside the app. Nothing is sent to customers.
 """
 
-import csv
-import io
 import secrets
 from collections import defaultdict
 from dataclasses import asdict
@@ -89,21 +87,6 @@ def stop(run_id: str) -> dict:
             "text": words.lesson(rank["chosen"], rank["approach"], "OWNER", extra, [])})
         store.add_event(db, run_id, "stopped", {"text": "You stopped the offer. Unused codes no longer work."})
         return {"status": "STOPPED"}
-
-
-def offer_list(run_id: str) -> str:
-    """Who gets the offer and who must not, as a CSV the owner can use. The app never contacts anyone."""
-    with tx(write=False) as db:
-        people = store.trial(db, run_id)
-    if not people:
-        raise Refused("There is no approved offer yet.")
-    out = io.StringIO()
-    writer = csv.writer(out, lineterminator="\n")
-    writer.writerow(["customer", "gets_offer", "code"])
-    for p in people:
-        gets = not p["held_back"] and not p["closed"]
-        writer.writerow([p["customer_id"], "yes" if gets else "no", (p["code"] or "") if gets else ""])
-    return out.getvalue()
 
 
 def real_outcomes(sales: list[dict], people: list[dict], gift_cost: int) -> list[dict]:

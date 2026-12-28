@@ -5,6 +5,8 @@
 
 import re
 
+from app.domain.urdu import to_roman
+
 _UNITS = {"hazar": 1_000, "hazaar": 1_000, "thousand": 1_000, "k": 1_000, "lakh": 100_000, "lac": 100_000}
 _PERCENT = re.compile(r"(\d{1,3})\s*(?:%|percent|per cent|fisad|feesad)", re.I)
 _MONEY = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(hazaa?r|thousand|k|lakh|lac)?\b(?!\s*(?:%|percent|per cent|fisad|feesad))", re.I)
@@ -14,6 +16,7 @@ _NO_GIFT = re.compile(rf"\b(?:no|without|bina|baghair)\s+(?:any\s+)?{_GIFT}|\b{_
 
 def numbers_in(text: str) -> set[int]:
     """Every value the text could mean, used to check Gemini's reading."""
+    text = to_roman(text)
     found = {int(p) for p in _PERCENT.findall(text)}
     for digits, unit in _MONEY.findall(text):
         found.add(round(float(digits.replace(",", "")) * _UNITS.get(unit.lower(), 1)))
@@ -22,7 +25,7 @@ def numbers_in(text: str) -> set[int]:
 
 def read(text: str) -> dict:
     """Only what is clear. Anything doubtful is left out, and the owner is asked again."""
-    out: dict = {}
+    text, out = to_roman(text), {}
     percents = {int(p) for p in _PERCENT.findall(text)}
     if len(percents) == 1:
         out["max_discount_pct"] = percents.pop()

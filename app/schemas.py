@@ -37,6 +37,12 @@ class Approve(Body):
     plan_version: int = Field(ge=1, examples=[3])
 
 
+class OwnOffer(Body):
+    discount_pct: int = Field(ge=1, le=90, examples=[15])
+    min_bill: int = Field(ge=100, le=10_000_000, examples=[1200])
+    gift: bool = False
+
+
 class Ask(Body):
     question: str = Field(min_length=2, max_length=200, examples=["What does my competitor charge?"])
 

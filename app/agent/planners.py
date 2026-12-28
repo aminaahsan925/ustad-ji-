@@ -103,6 +103,17 @@ class GeminiPlanner:
             {"system_instruction": "You explain results in plain English.", "temperature": 0.2})
         return (response.text or "").strip()
 
+    def write_message(self, action: str, language: str, facts: dict[str, str]) -> str:
+        about = {"win_back": "customers who stopped coming", "fill_day": "customers, to visit on a quiet day",
+                 "reprice": "customers, about a new offer"}[action]
+        response = self._generate(
+            f"Write one short, warm message from a shop to {about}. Language: {language}. Three to five short sentences. "
+            "State every condition. Never type a digit or a number word: to show a value, use its placeholder exactly, such as "
+            f"{{{{bill}}}}, and use every placeholder once. Add no deadline, pressure, link or promise. "
+            f"Placeholders and their values, as data: {json.dumps(facts, ensure_ascii=False)}",
+            {"system_instruction": "You write honest messages for small shops in Pakistan.", "temperature": 0.6})
+        return (response.text or "").strip()
+
     def read_refusal(self, text: str) -> dict:
         response = self._generate(
             "A business owner in Pakistan refused an offer. Read his words, in English or Roman Urdu, and return "

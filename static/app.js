@@ -412,6 +412,7 @@ const SHOW = {
     add(el("section", { className: "card blocked" }, text("h2", "Margin Guardian blocked my offer"), ...d.reasons.map((r) => text("p", r))));
   },
   offer(d) {
+    if (d.by_owner) clearControls();
     thaw(1);
     setScene({ view: "gate", gate: "waiting" });
     log("Waiting for the owner");
@@ -426,7 +427,7 @@ const SHOW = {
     const card = el("section", { className: "card gate" }, text("h2", d.headline), text("p", d.explanation),
       el("ul", { className: "checks" }, ...d.checks.filter((c) => c.id !== "unchanged").map((c) => el("li", {},
         text("span", c.passed ? "✓" : "✗", c.passed ? "good" : "bad"), text("span", `${c.rule}: ${c.actual}`)))),
-      writer(d.written_by), el("div", { className: "decide" }, text("p", "The gate is locked. Nothing starts until you approve.", "locked"), el("div", { className: "actions" }, approve), refuse));
+      d.by_owner ? text("p", "Your own offer. It passed every check.", "by") : writer(d.written_by), d.summary.discount_pct ? ownOffer(d.summary) : "", el("div", { className: "decide" }, text("p", "The gate is locked. Nothing starts until you approve.", "locked"), el("div", { className: "actions" }, approve), refuse));
     add(card);
   },
   no_offer(d) { add(el("section", { className: "card" }, text("p", d.text))); },
@@ -495,7 +496,7 @@ const SHOW = {
 };
 const show = (type, data) => type === "finished" ? finished() : SHOW[type]?.(data);
 const finished = () => { $("working").hidden = true; openAsk(["Agar 30% discount doon to?", "Mere best gahak kaun hain?", "Which day is weakest?"]); setScene({ scan: false }); };
-const clearControls = () => document.querySelectorAll(".decide, .live").forEach((n) => n.remove());
+const clearControls = () => document.querySelectorAll(".decide, .own, .live").forEach((n) => n.remove());
 
 // A company with many branches. The page sends the steps already done and the server does the next one, so a refresh loses nothing.
 
@@ -882,6 +883,44 @@ async function decide(card, action, body) {
   }
 }
 
+// The owner's own offer, checked while he moves the sliders
+
+function ownOffer(s) {
+  const slider = (name, min, max, step, value, show) => {
+    const input = el("input", { type: "range", min, max, step, value }), out = text("b", show(value));
+    input.oninput = () => { out.textContent = show(Number(input.value)); later(); };
+    return [input, el("label", { className: "slide" }, el("span", {}, name, out), input)];
+  };
+  const [pct, pctRow] = slider("Discount", 1, 60, 1, s.discount_pct, (v) => v + "%");
+  const [bill, billRow] = slider("Smallest bill", 100, Math.max(1000, Math.ceil(s.min_bill * 2 / 100) * 100), 100, s.min_bill, rs);
+  const gift = el("input", { type: "checkbox", checked: s.gift, onchange: () => later() });
+  const answer = el("div", { className: "verdictline", role: "status" }), use = el("button", { type: "button", textContent: "Use my offer", disabled: true });
+  const values = () => ({ discount_pct: Number(pct.value), min_bill: Number(bill.value), gift: gift.checked });
+  let timer, turn = 0;
+  const check = async () => {
+    const mine = ++turn;
+    try {
+      const r = await api(`/runs/${runId}/try`, values());
+      if (mine !== turn) return; // a newer position is already being checked
+      const cost = Math.max(0, 100 - r.summary.margin_pct);
+      const fill = el("i");
+      fill.style.width = Math.max(0, Math.min(100, 100 - cost)) + "%";
+      const v = values(), same = v.discount_pct === s.discount_pct && v.min_bill === s.min_bill && v.gift === s.gift;
+      answer.replaceChildren(text("p", r.passed ? "Margin Guardian says yes" : "Margin Guardian says no", r.passed ? "good" : "bad"),
+        el("div", { className: "meter" + (r.passed ? "" : " no") }, fill),
+        text("p", `Margin after goods: ${r.checks.find((c) => c.id === "margin").actual}. The most it can cost is ${rs(r.summary.max_cost)}.`),
+        ...r.reasons.map((x) => text("p", x, "by")));
+      use.disabled = !r.passed || same;
+    } catch (error) { if (mine === turn) answer.replaceChildren(text("p", error.message)); }
+  };
+  const later = () => { use.disabled = true; clearTimeout(timer); timer = setTimeout(check, 180); };
+  const box = el("details", { className: "own" }, text("summary", "Try your own offer"), pctRow, billRow,
+    el("label", { className: "tick" }, gift, " Add the free gift"), answer, el("div", { className: "actions" }, use));
+  box.addEventListener("toggle", () => { if (box.open && !turn) check(); });
+  use.onclick = () => decide(box.closest(".gate"), "own", values());
+  return box;
+}
+
 // The live offer
 
 function liveControls() {
@@ -892,8 +931,46 @@ function liveControls() {
   stop.onclick = () => decide(box, "stop", {});
   box.append(el("div", { className: "actions" }, next, stop));
   if (!current.is_sample) box.append(realSales());
+  box.append(customerMessage());
   add(box);
   api(`/runs/${runId}/campaign`).then((c) => { if (c.example_codes.length) box.append(till(c.example_codes)); }).catch(() => {});
+}
+
+// A message to copy. The app never sends one.
+
+function customerMessage() {
+  const words = text("p", "", "bubble"), note = text("p", "", "by"), copy = el("button", { type: "button", textContent: "Copy message", disabled: true });
+  words.dir = "auto";
+  const tabs = [["roman", "Roman Urdu"], ["english", "English"]].map(([id, name]) => {
+    const b = el("button", { type: "button", textContent: name, onclick: () => load(id) });
+    b.dataset.language = id;
+    return b;
+  });
+  const id = runId;
+  const load = async (language) => {
+    tabs.forEach((b) => b.setAttribute("aria-pressed", b.dataset.language === language));
+    copy.disabled = true;
+    copy.textContent = "Copy message";
+    words.textContent = "Writing ...";
+    note.textContent = "";
+    try {
+      const m = await api(`/runs/${id}/message?language=${language}`);
+      if (tabs.find((b) => b.getAttribute("aria-pressed") === "true").dataset.language !== language) return;
+      words.textContent = m.text;
+      note.textContent = `${m.written_by === "Gemini" ? "Written by Gemini, numbers from code." : "Built-in wording."} I never send it myself.${m.own_code ? " Every customer has their own code, so use the list for the rest." : ""}`;
+      copy.disabled = false;
+    } catch (error) { words.textContent = error.message; }
+  };
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(words.textContent); copy.textContent = "Copied"; } catch {
+      getSelection().selectAllChildren(words);
+      copy.textContent = "Selected. Press Ctrl + C";
+    }
+  };
+  const box = el("details", {}, text("summary", "Message for your customers"), el("div", { className: "codes" }, ...tabs), words, note,
+    el("div", { className: "actions" }, copy, el("a", { className: "button", href: `/api/runs/${id}/offer-list.csv`, download: "offer_list.csv", textContent: "All messages (CSV)" })));
+  box.addEventListener("toggle", () => { if (box.open && !words.textContent) load("roman"); });
+  return box;
 }
 
 // Uploaded businesses can be judged on their own newer sales
@@ -952,11 +1029,50 @@ $("ask").onsubmit = async (event) => {
     let r = runId ? await api(`/runs/${runId}/ask`, { question }) : null;
     if (!r || (!r.answered && r.topic === "unknown")) r = await api("/advice", office ? { scope: "company", id: company.company_id, question } : { scope: "business", id: current.business_id, question });
     $("reply").replaceChildren(text("p", r.answer, "answer"), r.evidence?.length ? text("p", `Checked: ${r.evidence.map((e) => e.title.toLowerCase()).join(", ")}. ${r.steps_chosen_by === "Gemini" ? "Gemini chose the checks." : ""} Numbers calculated by code.`, "by") : "");
+    if (spoken) readAloud(r.answer);
   } catch (error) {
     $("reply").replaceChildren(text("p", error.message, "answer"));
   }
+  spoken = false;
   send.disabled = false;
 };
+
+// Asking by voice, where the browser can listen. The browser turns speech into text, the app never gets the recording.
+
+let spoken = false;
+const Listener = window.SpeechRecognition || window.webkitSpeechRecognition;
+function readAloud(words) {
+  if (!window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const said = new SpeechSynthesisUtterance(words.replace(/\bRs /g, "rupees "));
+  said.lang = "en-GB";
+  speechSynthesis.speak(said);
+}
+if (Listener) {
+  $("voice").hidden = false;
+  let live = null;
+  $("voice").onclick = (e) => {
+    const button = e.target.closest("button");
+    if (!button) return;
+    if (live) return live.stop();
+    window.speechSynthesis?.cancel();
+    const name = button.textContent, note = (words) => $("reply").replaceChildren(text("p", words, "muted"));
+    live = new Listener();
+    live.lang = button.dataset.lang;
+    live.interimResults = true;
+    let heard = "", problem = "";
+    live.onstart = () => { button.textContent = "Listening, tap to stop"; button.classList.add("on"); note("Speak now"); };
+    live.onresult = (r) => { heard = [...r.results].map((x) => x[0].transcript).join(" "); $("question").value = heard.slice(0, 200); };
+    live.onerror = (r) => { problem = r.error === "not-allowed" ? "The microphone is blocked. Allow it in your browser, or type your question." : "I could not hear you. Please try again, or type your question."; };
+    live.onend = () => {
+      live = null;
+      button.textContent = name;
+      button.classList.remove("on");
+      if (heard.trim().length > 1) { spoken = true; $("ask").requestSubmit(); } else note(problem || "I could not hear you. Please try again, or type your question.");
+    };
+    try { live.start(); } catch { live = null; note("I could not start the microphone. Please type your question."); }
+  };
+}
 function openAsk(ideas) {
   $("ask").hidden = false;
   $("ideas").replaceChildren(...ideas.map((q) => el("button", { type: "button", textContent: q, onclick: () => { $("question").value = q; $("ask").requestSubmit(); } })));

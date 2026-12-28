@@ -11,6 +11,7 @@ import json
 import logging
 import time
 from contextlib import contextmanager
+from dataclasses import asdict, replace
 
 from app.agent import campaign, store, words
 from app.agent.planners import GeminiPlanner, PlannerError, RulePlanner
@@ -18,13 +19,14 @@ from app.agent.tools import LEAK_NAMES, PHASES, TOOLS, Context, ToolError, allow
 from app.config import settings
 from app.data import repository as repo
 from app.data.db import tx
-from app.domain import guardian, playbook, refusal
+from app.domain import economics, guardian, playbook, refusal
 from app.domain.economics import Plan
 
 log = logging.getLogger("izafa.runner")
 WORKING = ("INVESTIGATING", "PLANNING", "MEASURING")
 DAY = 86_400
 LAST_ROUND = 2
+MAX_VERSIONS = 20
 
 
 class Conflict(RuntimeError):
@@ -317,6 +319,48 @@ class Runner:
                     "kept": ["The leak", "The target group", "The people held back"]}
             store.add_event(db, run_id, "refused", data)
             return data
+
+    def own_offer(self, run_id: str, discount_pct: int, min_bill: int, gift: bool, propose: bool = False) -> dict:
+        """The owner's own offer for the same people, checked by the same rules. It replaces the agent's only if it passes."""
+        with tx(write=False) as db:
+            run = store.get_run(db, run_id)
+            results = run["carried"] | {s["tool"]: s["result"] for s in store.steps(db, run_id) if s["result"] is not None}
+        if run["status"] != "AWAITING_APPROVAL":
+            raise Conflict("There is no offer waiting for a decision.")
+        usual = Context(run["business_id"], run["limits"], run["status"], results=results, cycle=run["cycle"]).target["typical_bill"]
+        with tx() as db:
+            run = store.lock_run(db, run_id)
+            if run["status"] != "AWAITING_APPROVAL":
+                raise Conflict("There is no offer waiting for a decision.")
+            current = next(p for p in reversed(store.plans(db, run_id)) if p["state"] == "proposed")
+            old, limits = Plan(**current["plan"]), run["limits"]
+            if old.discount_pct == 0:
+                raise Conflict("A discount already failed here, so this offer stays a gift.")
+            cap = economics.cap_for_budget(old.customers, gift, limits)
+            plan = replace(old, discount_pct=discount_pct, min_bill=min_bill, gift=gift, discount_cap=cap)
+            review, summary = guardian.review(plan, limits), economics.summary(plan, limits)
+            reasons = list(review["reasons"])
+            if min_bill > max(usual, economics.standard_min_bill(usual)):
+                reasons.append(f"Most customers could not use it. Their usual bill is {words.rs(usual)}.")
+            if gift and limits.get("gift_allowed") is False:
+                reasons.append("You said no gift.")
+            out = {"passed": not reasons, "reasons": reasons, "summary": summary, "usual_bill": usual,
+                   "checks": [c for c in review["checks"] if c["id"] != "unchanged"]}
+            if not propose:
+                return out
+            if reasons:
+                raise Conflict("Margin Guardian blocked this offer: " + " ".join(reasons))
+            if plan == old:
+                raise Conflict("This is already the offer on the table.")
+            if current["version"] >= MAX_VERSIONS:
+                raise Conflict("This run has reached its limit of offers. Start a new run.")
+            store.set_plan_state(db, run_id, current["version"], "refused")
+            version = store.add_plan(db, run_id, "proposed", asdict(plan), plan.fingerprint(), summary, review)
+            headline, template, facts = words.offer(summary, results.get("check_discounts", {}).get("offer"))
+            store.add_event(db, run_id, "offer", {
+                "plan_version": version, "headline": headline, "summary": summary, "checks": review["checks"], "by_owner": True,
+                "status": "AWAITING_APPROVAL", "explanation": words.fill(template, facts), "written_by": "Template"})
+            return out | {"plan_version": version}
 
     def approve(self, run_id: str, version: int) -> dict:
         """Runs every check again inside the same transaction that saves the approval and creates the codes."""

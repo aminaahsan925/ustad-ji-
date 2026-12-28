@@ -7,6 +7,7 @@ that matches nothing gets an honest "I can't answer that from this data".
 import re
 
 from app.agent.words import rs
+from app.domain.urdu import to_roman
 
 TOPICS = [  # the first match wins
     ("competitor", r"competitor|rival|other shop|next door|muqabl"),
@@ -25,6 +26,7 @@ TOPICS = [  # the first match wins
 
 
 def answer(question: str, results: dict, plan: dict | None) -> dict:
+    question = to_roman(question)
     topic = next((t for t, pattern in TOPICS if re.search(pattern, question, re.I)), "unknown")
     get, text, known = results.get, None, True
     weather, rank, measured = get("check_weather"), get("rank_leaks"), get("measure_results")

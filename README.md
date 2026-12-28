@@ -215,6 +215,12 @@ real extra profit          = profit from people offered - expected without the o
 - **Weather is guilty** only if it explains at least 60% of the drop and 3 times more than everything else.
 - **Leaks under 5% of sales** are left alone.
 
+## The owner's tools
+
+- **Try your own offer.** Sliders for discount and smallest bill, checked by Margin Guardian as they move. An offer that breaks a rule cannot be used.
+- **Message for your customers.** In Roman Urdu or English. It must state every condition. Wording with its own numbers, false urgency or links is rejected. The app never sends it.
+- **Ask by voice.** In Urdu or English, in browsers that support speech recognition. The browser's own speech service turns it into text; this app never receives the recording. Questions in Urdu script work by typing too.
+
 ## API
 
 | Method | Path | Request body |
@@ -231,7 +237,10 @@ real extra profit          = profit from people offered - expected without the o
 | POST | `/api/runs/{id}/approve` | `{"plan_version": 3}` |
 | POST | `/api/runs/{id}/next` | Judges on newer real sales, or simulates two weeks |
 | POST | `/api/runs/{id}/continue` | Moves to the next leak |
-| GET | `/api/runs/{id}/offer-list.csv` | |
+| POST | `/api/runs/{id}/try` | `{"discount_pct": 15, "min_bill": 1200, "gift": false}`. Checks the owner's own offer, saves nothing |
+| POST | `/api/runs/{id}/own` | The same body. Replaces the agent's offer if every check passes. It still needs approval |
+| GET | `/api/runs/{id}/message?language=roman` | A message to copy, `roman` or `english`. Nothing is sent |
+| GET | `/api/runs/{id}/offer-list.csv` | Who gets the offer, with a ready message for each |
 | POST | `/api/runs/{id}/ask` | `{"question": "Was it the rain?"}` |
 | GET | `/api/runs/{id}/campaign` | |
 | POST | `/api/runs/{id}/redeem` | `{"code": "2AKG92", "bill": 1500}` |

@@ -16,6 +16,7 @@ from app.data import chains, repository as repo
 from app.domain import economics, guardian, network, playbook, refusal, segments
 from app.domain.leaks import DAY_NAMES, test_weather
 from app.domain.trial import SMALLEST_GROUP
+from app.domain.urdu import to_roman
 
 log = logging.getLogger("izafa.advisor")
 MAX_TOOLS = 3
@@ -337,8 +338,9 @@ def advise(scope: str, subject_id: str, question: str, gemini: GeminiPlanner | N
         except PlannerError:
             log.warning("advisor fell back to rules")
             gemini = None
-    if engine == "rules" and not _BLOCKED.search(question):
-        for name, args in (_rules_company(subject_id, question) if company else _rules_business(question)):
+    said = to_roman(question)
+    if engine == "rules" and not _BLOCKED.search(said):
+        for name, args in (_rules_company(subject_id, said) if company else _rules_business(said)):
             try:
                 done.append((name, args, tools[name].run(subject, args)))
             except Bad as error:

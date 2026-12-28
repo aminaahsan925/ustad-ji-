@@ -59,7 +59,7 @@ async def trace(request: Request, call_next):
         response = JSONResponse({"detail": f"Something went wrong on our side. Please try again. Reference: {number}"}, 500)
     ms = round(1000 * (time.perf_counter() - began))
     response.headers.update({"X-Request-Id": number, "Server-Timing": f"app;dur={ms}", "X-Content-Type-Options": "nosniff",
-                             "Referrer-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"})
+                             "Referrer-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(self), geolocation=()"})
     if ms > 3000 and not request.url.path.endswith("/stream"):
         log.warning("slow request=%s path=%s ms=%s", number, request.url.path, ms)
     return response

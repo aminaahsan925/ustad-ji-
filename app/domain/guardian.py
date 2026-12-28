@@ -1,12 +1,14 @@
 """Margin Guardian: hard rules. A plan passes only if every check passes."""
 
+from math import floor as floor_down
+
 from app.domain.economics import Plan, is_real_discount, margin_at, max_cost
 
 
 def review(plan: Plan, limits: dict, fingerprint: str | None = None) -> dict:
     margin, cost, floor = margin_at(plan, plan.min_bill, limits), max_cost(plan, limits), limits["min_margin_pct"]
     # Round down on failure, so 24.96% is never displayed as a passing 25.0%.
-    shown = int(margin * 10) / 10 if margin < floor else round(float(margin), 1)
+    shown = floor_down(margin * 10) / 10 if margin < floor else round(float(margin), 1)
     checks = [
         ("discount", f"Discount is at most {limits['max_discount_pct']}%",
          0 <= plan.discount_pct <= limits["max_discount_pct"] and (plan.discount_pct > 0 or plan.gift), f"{plan.discount_pct}%"),

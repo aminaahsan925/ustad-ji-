@@ -3,6 +3,7 @@
 import hashlib
 import json
 import uuid
+from typing import Literal
 
 import anyio
 from anyio import to_thread
@@ -10,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 
 from app import schemas
-from app.agent import advisor, campaign, head_office, report, store
+from app.agent import advisor, campaign, head_office, messages, report, store
 from app.agent.bazaar import Bazaar, checklist, load as load_bazaar
 from app.agent.questions import answer
 from app.agent.runner import WORKING, Runner, TooMany
@@ -269,6 +270,20 @@ def refuse(run_id: str, body: schemas.Refuse) -> dict:
     return runner.refuse(run_id, body.text)
 
 
+@router.post("/runs/{run_id}/try")
+def try_own_offer(run_id: str, body: schemas.OwnOffer) -> dict:
+    """The owner's own offer against every rule. Nothing is saved."""
+    _run_or_404(run_id)
+    return runner.own_offer(run_id, body.discount_pct, body.min_bill, body.gift)
+
+
+@router.post("/runs/{run_id}/own")
+def propose_own_offer(run_id: str, body: schemas.OwnOffer) -> dict:
+    """Puts the owner's own offer on the table in place of the agent's. It still needs his approval."""
+    _run_or_404(run_id)
+    return runner.own_offer(run_id, body.discount_pct, body.min_bill, body.gift, propose=True)
+
+
 @router.post("/runs/{run_id}/approve")
 def approve(run_id: str, body: schemas.Approve) -> dict:
     _run_or_404(run_id)
@@ -327,10 +342,17 @@ def redeem(run_id: str, body: schemas.Redeem) -> dict:
     return campaign.redeem(run_id, body.code, body.bill)
 
 
+@router.get("/runs/{run_id}/message")
+def message(run_id: str, request: Request, language: Literal["roman", "english"] = "roman") -> dict:
+    """A message to copy to customers. Nothing is sent."""
+    _run_or_404(run_id)
+    return messages.draft(run_id, language, runner.for_question(_visitor(request)))
+
+
 @router.get("/runs/{run_id}/offer-list.csv", response_class=PlainTextResponse)
 def offer_list(run_id: str) -> PlainTextResponse:
     _run_or_404(run_id)
-    return PlainTextResponse(campaign.offer_list(run_id), media_type="text/csv",
+    return PlainTextResponse(messages.offer_list(run_id), media_type="text/csv",
                              headers={"Content-Disposition": 'attachment; filename="offer_list.csv"'})
 
 
