@@ -314,10 +314,65 @@ function start() {
     g.scale.setScalar(LETTER);
     pen += (width + 0.03) * LETTER;
     world.add(g);
-    mesh(solid, [letterLook, letterSide], 0, 0, 0, g);
-    return { g, width: width * LETTER, angle: 0, speed: 0, hit: 9, x: g.position.x, landed: false, hop: 0, rise: 0, base: g.position.z };
+    const front = letterLook.clone();
+    mesh(solid, [front, letterSide], 0, 0, 0, g);
+    return { g, width: width * LETTER, angle: 0, speed: 0, hit: 9, x: g.position.x, landed: false, hop: 0, rise: 0, base: g.position.z, front, win: 0, gold: 0 };
   });
   const puffs = letters.map(() => Array.from({ length: 3 }, () => glow(0xb9a78a, 1, 0, 0, 0, world, 0)));
+
+  const chalk = letterLook.color.clone(), treasure = new THREE.Color(0xf0b84a);
+
+  // Lightning that strikes the word, and a wave of light over the wet street
+  const BOLT = 34, bolt = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 6), lit(0xdff2ff, { fog: false }), BOLT);
+  bolt.material.color.multiplyScalar(5);
+  bolt.frustumCulled = false;
+  bolt.visible = false;
+  world.add(bolt);
+  function forge() { // a new jagged path every time it flickers
+    const to = V(letters[2].x, 1.7, letters[2].base), step = (from, end, i, parts, thick) => {
+      let a = from;
+      for (let k = 1; k <= parts; k++) {
+        const b = from.clone().lerp(end, k / parts), loose = k < parts ? 0.75 : 0;
+        b.x += (Math.random() - 0.5) * loose * 1.7; b.z += (Math.random() - 0.5) * loose;
+        dummy.position.copy(a).lerp(b, 0.5); dummy.scale.set(thick, a.distanceTo(b) * 1.06, thick);
+        dummy.quaternion.setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize()); dummy.updateMatrix(); bolt.setMatrixAt(i++, dummy.matrix);
+        if (k === 5 || k === 9) i = parts > 10 ? step(b, b.clone().add(V((k === 5 ? -1 : 1) * 3.4, -3.4, 0.5)), i, 8, thick * 0.45) : i;
+        a = b;
+      }
+      return i;
+    };
+    const used = step(V(to.x + 2.6, 15, to.z - 2), to, 0, 16, 0.045);
+    for (let i = used; i < BOLT; i++) { dummy.position.set(0, -50, 0); dummy.scale.setScalar(0.001); dummy.updateMatrix(); bolt.setMatrixAt(i, dummy.matrix); }
+    bolt.instanceMatrix.needsUpdate = true;
+  }
+  const ripple = mesh(new THREE.PlaneGeometry(34, 34), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { far: { value: 99 }, power: { value: 0 } },
+    vertexShader: "varying vec2 p; void main() { p = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: "uniform float far, power; varying vec2 p; void main() { float r = length(p), d = r - far; float ring = smoothstep(0.5, 0.0, abs(d)) + smoothstep(3.0, 0.0, -d) * step(d, 0.0) * 0.3; gl_FragColor = vec4(vec3(1.0, 0.72, 0.36) * ring * power, 1.0); }" }), -4.4, 0.05, 4.6, world, false);
+  ripple.rotation.x = -Math.PI / 2;
+  ripple.layers.set(1);
+  const strikeLight = new THREE.PointLight(0xcfe8ff, 0, 30, 1.2);
+  strikeLight.position.set(-4, 4, 7);
+  world.add(strikeLight);
+  let wave = 99, strike = 0, flicker2 = 0;
+
+  // His flying carpet
+  const carpetShape = new THREE.PlaneGeometry(1.7, 2.7, 14, 22), carpet = mesh(carpetShape, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.9, emissive: 0xffffff, emissiveIntensity: 0.22 }));
+  carpetShape.rotateX(-Math.PI / 2);
+  carpet.material.map = carpet.material.emissiveMap = picture(512, 816, (c) => {
+    c.fillStyle = "#4a100c"; c.fillRect(0, 0, 512, 816);
+    [["#e2bf7d", 14, 10], ["#143a38", 30, 34], ["#e2bf7d", 70, 5], ["#7d1f16", 92, 26], ["#e2bf7d", 124, 4]].forEach(([color, at, w]) => { c.strokeStyle = color; c.lineWidth = w; c.strokeRect(at, at, 512 - at * 2, 816 - at * 2); });
+    const star = (x, y, big, color) => { c.fillStyle = color; c.beginPath(); for (let i = 0; i < 32; i++) { const a = (i * Math.PI) / 16, q = i % 4 === 0 ? big : big * (i % 2 ? 0.72 : 0.55); c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } c.fill(); };
+    for (const [big, color] of [[118, "#e2bf7d"], [104, "#143a38"], [74, "#e2bf7d"], [62, "#7d1f16"], [26, "#f3f2ee"]]) star(256, 408, big, color);
+    for (const y of [215, 601]) for (const [big, color] of [[50, "#e2bf7d"], [40, "#143a38"], [16, "#e2bf7d"]]) star(256, y, big, color);
+    for (let i = 0; i < 9; i++) for (const x of [47, 465]) star(x, 60 + i * 87, 13, "#e2bf7d");
+  });
+  carpet.visible = false;
+  const carpetGlow = glow(WARM, 3.4, 0, -0.1, 0, carpet, 0.4), weave = carpetShape.attributes.position, flat0 = Float32Array.from(weave.array);
+  const RIDE = 4.6; // seconds of his flight
+  const flightPath = (u) => { // out of the lanterns, over the roofs, past the visitor and down to the street
+    const [x, z] = SPOTS.hero, q = 1 - u, a = narrow ? [5, 21, -26] : [15, 19, -26], b = narrow ? [-6, 15, -6] : [-1, 17.5, -8], c = narrow ? [-1, 7, 5] : [-8.5, 7.5, 4], d = [x, 0.12, z];
+    return a.map((_, i) => q * q * q * a[i] + 3 * q * q * u * b[i] + 3 * q * u * u * c[i] + u * u * u * d[i]);
+  };
 
   // Ustad Ji himself: a round, kind expert in a pakol and a waistcoat, with the logo's moustache and a lantern
   const ustad = new THREE.Group(), trunk = new THREE.Group(), head = new THREE.Group();
@@ -830,7 +885,7 @@ function start() {
     rings.castShadow = rings.receiveShadow = false;
     valley.userData.r = r;
     up = still ? 1 : 0;
-    letters.forEach((l) => { l.angle = still && s.normal ? 1 : 0; l.speed = 0; l.hit = 9; l.landed = still; l.hop = l.rise = 0; });
+    letters.forEach((l) => { l.angle = still && s.normal ? 1 : 0; l.speed = 0; l.hit = 9; l.landed = still; l.hop = l.rise = l.win = l.gold = 0; });
     begun = null;
     begged = 0;
     stormy = false;
@@ -849,7 +904,10 @@ function start() {
   // The letters crash down from the sky. When the lights fail they topple, and later they keep trying to get up.
   function drawLetters(s, dt, age) {
     letters.forEach((l, i) => {
-      const down = s.normal > 0 && i >= (s.raised || 0), start = FALLS + i * 0.15, drop = still ? 1 : clamp((age - 3.1 - i * 0.24) / 0.5);
+      const watched = still || camera.position.z > 3, wonBack = s.normal > 0 && i < (s.raised || 0);
+      if (wonBack && l.angle > 0.9 && watched && !l.win) { l.win = 0.0001; window.effect("coin"); }
+      if (!wonBack) l.win = l.gold = 0;
+      const down = s.normal > 0 && (!wonBack || (l.angle > 0.9 && !l.win)), start = FALLS + i * 0.15, drop = still ? 1 : clamp((age - 3.1 - i * 0.24) / 0.5);
       if (drop >= 1 && !l.landed) { l.landed = true; l.hit = 0; shake = 0.75; window.effect("thud", 0.8); knock(l.x, 0.2, l.base + 0.4, 3, 0.7); }
       if (still) l.angle = down ? 1 : 0;
       else if (down && age > start) {
@@ -857,8 +915,15 @@ function start() {
         l.angle += l.speed * dt;
         if (l.angle >= 1) { l.angle = 1; if (l.speed > 1.2) { if (l.hit > 0.8) { l.hit = 0; shake = 1.2; window.effect("thud"); window.effect("coin", 0.7); knock(l.x, 0.3, l.base + 0.5, 4, 0.9); } l.speed *= -0.22; } else l.speed = 0; }
       } else if (!down) {
-        if (l.angle > 0.9 && !still) knock(l.x, 0.4, l.base, 12, 1.2);
-        l.angle = ease(l.angle, 0, 1.5, dt); l.speed = 0;
+        l.angle = ease(l.angle, 0, l.win ? 3 : 1.5, dt); l.speed = 0;
+        if (l.win && still) l.win = l.gold = 1;
+        else if (l.win && l.win < 1) { // it flies up, spins, turns to gold and lands on its feet
+          const before = l.win;
+          l.win = Math.min(1, l.win + dt / 2.4);
+          l.gold = smooth(clamp(l.win * 2 - 0.3));
+          if (Math.floor(before * 26) !== Math.floor(l.win * 26)) knock(l.g.position.x, l.g.position.y + 0.8, l.base, 2, 0.5);
+          if (l.win === 1) { l.hit = 0; shake = 1.5; wave = 0; window.effect("thud"); window.effect("coin"); knock(l.x, 0.4, l.base + 0.4, 26, 1.5); }
+        }
       }
       if (l.hop || l.rise) { // up in the air after a poke, or after trying to stand
         l.rise -= 13 * dt;
@@ -868,7 +933,8 @@ function start() {
       const struggle = l.hop * 0.35, lean = FALL[i] * l.angle * (1 - Math.min(0.5, struggle)), slide = l.angle * l.angle;
       l.g.rotation.set(-0.05 * l.angle, 0, lean);
       l.g.position.x = l.x + slide * (narrow ? -0.12 : 0.1) * i;
-      l.g.position.y = 0.03 + Math.abs(Math.sin(lean)) * l.width * 0.5 + (1 - drop * drop) * 15 + l.hop;
+      l.g.position.y = 0.03 + Math.abs(Math.sin(lean)) * l.width * 0.5 + (1 - drop * drop) * 15 + l.hop + (l.win < 1 ? Math.sin(Math.pow(l.win, 0.7) * Math.PI) * 3.1 : 0);
+      l.g.rotation.y = l.win < 1 ? smooth(l.win) * Math.PI * 4 : 0;
       l.g.visible = drop > 0;
       l.hit += dt;
       puffs[i].forEach((p, j) => {
@@ -883,8 +949,13 @@ function start() {
       const turn = round * 5 + Math.min(5, Math.floor(within / 0.11) + 1);
       for (; begged < turn; begged++) { const l = letters[begged % 5]; if (l.angle > 0.9 && !l.hop) l.rise = 2.7; }
     }
-    letterLook.emissive.setHex(0xff8a2a);
-    letterLook.emissiveIntensity = 0.05;
+    for (const l of letters) { // a letter that was won back turns to gold
+      l.front.color.copy(chalk).lerp(treasure, l.gold);
+      l.front.metalness = l.gold * 0.85;
+      l.front.roughness = 0.5 - l.gold * 0.24;
+      l.front.emissive.setHex(l.gold > 0.1 ? 0xc07a1c : 0xff8a2a);
+      l.front.emissiveIntensity = 0.05 + l.gold * 0.42 + (l.win > 0 && l.win < 1 ? 0.7 * Math.sin(l.win * Math.PI) : 0) + strike * 0.12;
+    }
   }
 
   function drawSky(dt, t) {
@@ -919,10 +990,36 @@ function start() {
     const floor = name === "map" ? TABLE : 0;
     if (him.floor !== floor) { him.floor = floor; him.x = gx - 1.5; him.z = gz + 0.5; }
     if (still) { him.x = gx; him.z = gz; }
-    else if (name === "hero" && age < FALLS + 1) { him.x = gx + (narrow ? 2.6 : 5.6); him.z = gz - 0.4; } // he waits outside the picture until SALES has fallen
+    else if (name === "hero" && age < FALLS + 1.5 + RIDE) { him.x = gx; him.z = gz; } // he waits outside the picture until SALES has fallen
     else if (Math.hypot(gx - him.x, gz - him.z) > 8) {
       const p = onScreen(him.x, him.floor + 1, him.z, w, h);
       if (!p || p[0] < -60 || p[0] > w + 60 || him.z > camera.position.z) { him.x = gx + (gx > 0.5 ? 1 : -1) * 2.6; him.z = gz - 1.6; }
+    }
+    // The first time he comes by air
+    const ride = still || name !== "hero" ? 9 : (age - (FALLS + 1.5)) / RIDE;
+    const surfing = ride > 0 && ride < 1;
+    him.air = 0;
+    carpet.visible = ride > 0 && ride < 1.9;
+    if (carpet.visible) {
+      const u = clamp(ride), [x, y, z] = flightPath(smooth(u) * 0.4 + u * 0.6), [ax, ay, az] = flightPath(clamp((smooth(u) * 0.4 + u * 0.6) + 0.02));
+      if (ride < 1) {
+        him.x = x; him.z = z; him.air = y;
+        if (u < 0.93) him.heading = Math.atan2(ax - x, az - z);
+        carpet.position.set(x, y - 0.03, z);
+        carpet.rotation.set(0, him.heading || 0, 0);
+        carpet.rotateX(clamp((ay - y) * -2, -0.35, 0.35) * (1 - u));
+        carpet.rotateZ(Math.sin(u * 7) * 0.32 * (1 - u));
+        if (Math.floor(t * 16) !== him.beat) { him.beat = Math.floor(t * 16); knock(x, y, z, 1, 0.35); }
+        him.down = false;
+      } else { // he steps off and it leaves on its own
+        const off = ride - 1;
+        if (!him.down) { him.down = true; wave = 0; shake = 0.5; him.joy = 0.45; window.effect("coin"); }
+        carpet.position.set(gx - off * off * 9, 0.1 + off * off * 11, gz - off * 6);
+        carpet.rotation.set(-off * 0.9, (him.heading || 0) - off * 2, off * 0.8);
+      }
+      for (let i = 0; i < weave.count; i++) weave.setY(i, Math.sin(flat0[i * 3 + 2] * 2.6 + t * 9) * 0.075 * (ride < 1 ? 1 : 1.8) + Math.sin(flat0[i * 3] * 3 + t * 6) * 0.03);
+      weave.needsUpdate = true;
+      carpetGlow.material.opacity = 0.34 * (1 - clamp(ride - 1));
     }
     if (him.spot !== name) {
       him.spot = name;
@@ -930,13 +1027,14 @@ function start() {
     }
     const dx = gx - him.x, dz = gz - him.z, left = Math.hypot(dx, dz), pace = still || left < 0.03 ? 0 : Math.min(Math.max(0.5, left * 1.1), left > 8 ? 6 : 2.3);
     if (pace) { const go = Math.min(left, pace * dt); him.x += (dx / left) * go; him.z += (dz / left) * go; him.step += pace * dt * 4.6; }
-    ustad.visible = still || name !== "hero" || age > FALLS + 0.9;
+    ustad.visible = still || name !== "hero" || age > FALLS + 1.5;
     him.going = ease(him.going, pace > 0.55 ? 1 : 0, 7, dt);
     const face = him.going > 0.5 ? Math.atan2(dx, dz) : Math.atan2(camera.position.x - him.x, camera.position.z - him.z) + (name === "sales" || name === "map" ? 0.5 : name === "gate" ? -0.35 : 0);
-    let bend = ((face - him.turn + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+    const aim2 = surfing && ride < 0.86 ? him.heading + 0.9 : face;
+    let bend = ((aim2 - him.turn + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
     him.turn += still ? bend : bend * (1 - Math.exp(-6 * dt));
 
-    const here = left < 0.4;
+    const here = left < 0.4 && !surfing;
     if (here && !him.said && !still) { // one line when he arrives
       him.said = true;
       if (name === "hero" && s.normal > 0 && !s.raised) window.speak("hello");
@@ -951,15 +1049,16 @@ function start() {
     // Pose
     him.joy = Math.max(0, him.joy - dt);
     const walk = him.going, swing = Math.sin(him.step) * walk, idle = 1 - walk, jump = him.joy > 0 ? Math.abs(Math.sin(him.joy * 6)) : 0, chat = him.talk > 0 ? 1 : 0;
-    him.up = ease(him.up, jump ? 2.6 : here ? (["ice", "sales", "tag", "days", "map"].includes(name) ? 1.75 : 1.25) : 0.75, 4, dt);
-    him.point = ease(him.point, jump ? 2.6 : here && ["sales", "tag", "days", "inside", "map"].includes(name) ? 1.35 : here && name === "hero" ? 0.55 + chat * 0.5 : here && name === "gate" && s.gate === "open" ? 1.4 : 0.1, 4, dt);
-    ustad.position.set(him.x, him.floor + jump * 0.28, him.z);
+    him.up = ease(him.up, jump || surfing ? 2.6 : here ? (["ice", "sales", "tag", "days", "map"].includes(name) ? 1.75 : 1.25) : 0.75, 4, dt);
+    him.point = ease(him.point, jump ? 2.6 : surfing ? 1.9 : here && ["sales", "tag", "days", "inside", "map"].includes(name) ? 1.35 : here && name === "hero" ? 0.55 + chat * 0.5 : here && name === "gate" && s.gate === "open" ? 1.4 : 0.1, 4, dt);
+    ustad.position.set(him.x, him.floor + him.air + jump * 0.28, him.z);
     ustad.rotation.y = him.turn;
-    legs[0].rotation.x = swing * 0.75;
-    legs[1].rotation.x = -swing * 0.75;
+    legs[0].rotation.set(swing * 0.75, 0, surfing ? -0.3 : 0); // he rides it like a surfer
+    legs[1].rotation.set(-swing * 0.75, 0, surfing ? 0.3 : 0);
     trunk.position.y = Math.abs(Math.cos(him.step)) * 0.035 * walk + Math.sin(t * 1.9) * 0.008 * idle;
     trunk.rotation.z = Math.sin(him.step) * 0.045 * walk + Math.sin(t * 0.9) * 0.018 * idle;
     trunk.rotation.x = walk * 0.07;
+    if (surfing) { trunk.rotation.z = Math.sin(t * 3.4) * 0.16; trunk.rotation.x = 0.12; }
     head.rotation.set(chat * Math.sin(t * 7) * 0.07 + (name === "hero" && here && !chat ? 0.06 : 0), idle * Math.sin(t * 0.63) * 0.38 * (chat ? 0.2 : 1), idle * Math.sin(t * 1.1) * 0.05);
     moustache.rotation.z = chat * Math.sin(t * 13) * 0.07 + Math.max(0, Math.sin(t * 0.8) - 0.93) * Math.sin(t * 22) * 0.9; // it twitches when he thinks
     arms[1].arm.rotation.set(-him.up * 0.62 + swing * 0.12, 0, 0.16 + (jump ? 0.3 : 0.12));
@@ -1002,7 +1101,13 @@ function start() {
     const age = now - begun;
 
     // Camera, carried by hand: it breathes a little and never stops dead
-    const { live, into } = target(s), arrive = still ? 1 : Math.min(1, age / 6), speed = live ? 1.25 : arrive < 1 ? 0.12 + arrive * arrive * 2.4 : 6, trip = eye.distanceTo(toEye);
+    const { live, into } = target(s), arrive = still ? 1 : Math.min(1, age / 6), pace = live ? 1.25 : arrive < 1 ? 0.12 + arrive * arrive * 2.4 : 6, trip = eye.distanceTo(toEye);
+    const fly = still || into > 0.02 || s.view === "map" || live ? 9 : (age - (FALLS + 1.5)) / RIDE;
+    const speed = fly > 0 && fly < 1.3 ? 3 : pace;
+    if (fly > 0 && fly < 1) { // look up and follow him down
+      const watch = smooth(clamp(fly * 6)) * (1 - smooth(clamp((fly - 0.72) / 0.28))) * 0.92;
+      toLook.lerp(spot.set(ustad.position.x, ustad.position.y + 1, ustad.position.z), watch);
+    }
     if (!waiting || still) for (const k of ["x", "y", "z"]) { eye[k] = ease(eye[k], toEye[k], speed, dt); look[k] = ease(look[k], toLook[k], speed * 1.2, dt); }
     px = ease(px, mx, 2.4, dt);
     py = ease(py, my, 2.4, dt);
@@ -1020,7 +1125,19 @@ function start() {
       camera.setViewOffset(w * scale, h * scale, (w * scale - w) / 2, (h * scale) / 2 - off * (hidden + strip / 2) - (1 - off) * h * 0.37, w, h);
     }
 
-    drawLetters(s, dt, age);
+    // The strike: lightning hits the word, time almost stops, then everything falls
+    const hitAt = age - (FALLS - 0.35), struck = !still && s.normal > 0 && !(s.raised > 0) && hitAt > 0 && hitAt < 0.62 && eye.z > 3;
+    strike = struck ? clamp(1.25 - hitAt * 1.7) : Math.max(0, strike - dt * 4); // one strike that fades. No fast flashing
+    bolt.visible = struck && hitAt < 0.5;
+    bolt.material.color.setHex(0xdff2ff).multiplyScalar(0.4 + 3.4 * strike);
+    if (bolt.visible && Math.floor(hitAt * 22) !== flicker2) { flicker2 = Math.floor(hitAt * 22); forge(); }
+    if (struck && wave > 20 && hitAt < 0.1) { wave = 0; shake = 1.8; knock(letters[2].x, 1.6, letters[2].base + 0.3, 22, 1.4); }
+    strikeLight.intensity = strike * 46;
+    const slowly = !still && s.normal > 0 && hitAt > 0.3 && hitAt < 1.7 ? 0.32 : 1;
+    wave += dt * (wave < 20 ? 11 : 0);
+    ripple.material.uniforms.far.value = wave;
+    ripple.material.uniforms.power.value = clamp(1 - wave / 15) * 0.8;
+    drawLetters(s, dt * slowly, age);
     drawUstad(s, dt, t, age, live, into, w, h, wide);
     drawTable(s, dt, t, w, h, wide);
     drawSky(dt, t);
@@ -1029,9 +1146,9 @@ function start() {
     // The moment sales fall: lightning, and the whole lane loses its lights
     if (!still && s.normal > 0 && !stormy && age > FALLS - 0.35) { stormy = true; window.effect("thunder"); }
     const since = age - (FALLS - 0.35), failing = !still && s.normal > 0 && since > 0 && since < 3;
-    flash = failing ? Math.max(0, 1 - since * 7) + Math.max(0, 0.8 - Math.abs(since - 0.3) * 9) : 0;
-    dead = still || !(s.normal > 0) ? 1 : failing ? (since < 0.12 ? 1 : since < 1.5 ? 0.04 : Math.sin(since * 40) > 0.1 ? 0.9 : 0.15) : 1;
-    moon.intensity = 1.7 + flash * 16;
+    flash = failing ? Math.max(0, 0.42 - since * 0.7) : 0;
+    dead = still || !(s.normal > 0) ? 1 : failing ? (since < 0.12 ? 1 : since < 1.5 ? 0.04 : 0.04 + 0.96 * smooth(clamp((since - 1.5) / 1.3))) : 1;
+    moon.intensity = 1.7 + flash * 9;
     world.background.setRGB(0.0015 + flash * 0.16, 0.0024 + flash * 0.23, 0.0037 + flash * 0.3);
     bulbLook.color.setHex(0xffd08c).multiplyScalar(0.05 + 2.55 * dead);
 
@@ -1173,7 +1290,9 @@ function start() {
       stream.m.instanceMatrix.needsUpdate = true;
     }
     let flying = 0;
+    const step = dt;
     spray.forEach((c, i) => {
+      const dt = step * (slowly < 1 ? 0.32 : 1);
       c.life = Math.max(0, c.life - dt);
       if (c.life) {
         flying++;
