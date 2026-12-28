@@ -73,7 +73,7 @@ function frame(dt) {
   open = move(open, s.gate === "open" ? 1 : 0, 1.5);
 
   const hidden = Math.max(0, -host.getBoundingClientRect().top), strip = h - hidden;
-  const mid = wide ? w * (0.66 - 0.45 * clamp(into * 1.4)) : w / 2, unit = wide ? h * 0.1 : Math.min(h * 0.075, strip * 0.14 + (1 - into) * 60);
+  const mid = wide ? w * (0.66 - 0.45 * clamp(into * 1.4)) : w / 2, unit = wide ? Math.min(h * 0.1, w * 0.07) : Math.min(h * 0.075, strip * 0.14 + (1 - into) * 60);
   const floor = wide ? h * 0.78 : h * 0.55 * (1 - into) + (hidden + strip * 0.86) * into, x = (n) => mid + (n - where) * unit * 9;
   const sky = c.createLinearGradient(0, 0, 0, h);
   sky.addColorStop(0, "#05080c"); sky.addColorStop(0.75, "#1b1512"); sky.addColorStop(1, "#2a1a10");
