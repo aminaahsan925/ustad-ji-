@@ -11,6 +11,7 @@
 //   burst          goes up when an offer is kept
 // Until the agent starts, scrolling flies the camera down the lane (window.flight, moved by GSAP).
 import * as THREE from "./vendor/three.module.min.js";
+import { MOUSTACHE } from "./ustad.js";
 
 const host = document.getElementById("stage"), narrow = innerWidth < 960;
 const WARM = 0xffa64d, LAMP = 0xffc98a, ICE = 0xa9dcf0;
@@ -19,6 +20,9 @@ const VIEWS = { // camera position and the point it looks at
   shop: narrow ? [[0.6, 2.3, 16.5], [0, 2.1, 0]] : [[-1.5, 1.9, 14], [-2.6, 1.7, 0]], sales: [[0.3, 2.3, -3.6], [0, 1.35, -14]],
   ice: [[0, 1.75, -18.4], [0, 1.45, -29]], gate: [[0, 1.6, -33.2], [0, 3.5, -47]], tag: [[-6.4, 2, -15.5], [-13, 2.1, -21]], days: [[6.4, 2.2, -15.5], [13, 1.7, -21]],
 };
+// Where Ustad Ji stands in each view. He walks there, and faces the visitor when he arrives.
+const SPOTS = { hero: narrow ? [1.2, 7.4] : [0.4, 6.6], inside: [-1.15, -9.6], sales: [-1.15, -9.6], ice: [0, -25], gate: [1.75, -42.6], tag: [-9.85, -20], days: [11.2, -18.2] };
+const FALLS = 3.5; // seconds until the lights fail and SALES falls
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const smooth = (x) => x * x * (3 - 2 * x);
 // The outlines of S, A, L and E in the typeface Anton (SIL Open Font License), 1 unit tall
@@ -260,11 +264,11 @@ function start() {
   box(1.35, 0.07, 2.25, using(stones, 0.4, 0.4, { roughness: 0.3 }), -1.75, 0.99, -0.5, shop);
   // Jars, tins and sacks on the shelves
   const tones = [0xb4471f, 0xd99a3b, 0xe8dcc0, 0x3c6b58, 0x7b2b2b, 0x8f9a8a, 0xc9742b];
-  const tinted = (m, i) => m.setColorAt(i, new THREE.Color(tones[Math.floor(random() * tones.length)]));
+  const colourful = (m, i) => m.setColorAt(i, new THREE.Color(tones[Math.floor(random() * tones.length)]));
   many(new THREE.CylinderGeometry(0.11, 0.11, 0.34, 14), paint(0xffffff, { roughness: 0.35, metalness: 0.3 }), 110, (d, i, m) => {
     d.position.set((i % 2 ? 1 : -1) * between(2.72, 2.9), [0.75, 1.35, 1.95, 2.55][Math.floor(i / 2) % 4], -2.1 + Math.floor(i / 8) * 0.29 + between(-0.04, 0.04));
     d.scale.set(between(0.75, 1.15), between(0.6, 1.1), between(0.75, 1.15));
-    tinted(m, i);
+    colourful(m, i);
   }, shop);
   many(new THREE.SphereGeometry(0.1, 12, 10), paint(0xf08a24, { roughness: 0.55 }), 74, (d, i) => { // oranges in crates outside
     const crate = i % 2, k = Math.floor(i / 2);
@@ -292,7 +296,7 @@ function start() {
   const aura = glow(WARM, 9, 0, 1.7, -0.5, world, 0.3);
 
   // SALES, in five heavy letters. They stand if sales did not fall.
-  const LETTER = narrow ? 1.6 : 1.85, letterLook = paint(0xe9e4d8, { roughness: 0.5 }), letterSide = paint(0x8a3a10, { roughness: 0.6 });
+  const LETTER = narrow ? 1.6 : 1.85, letterLook = paint(0xe9e4d8, { roughness: 0.5 }), letterSide = paint(0xb58432, { roughness: 0.6, metalness: narrow ? 0.2 : 0.6, envMapIntensity: 1.3 });
   const FALL = [-0.2, -0.27, -0.36, -0.5, -1.5]; // they topple like dominoes: each leans on the next, the last lies flat
   const total = [..."SALES"].reduce((sum, ch) => sum + GLYPHS[ch][0] + 0.03, 0) * LETTER;
   let pen = narrow ? -total / 2 - 0.4 : -7.1;
@@ -308,9 +312,94 @@ function start() {
     pen += (width + 0.03) * LETTER;
     world.add(g);
     mesh(solid, [letterLook, letterSide], 0, 0, 0, g);
-    return { g, width: width * LETTER, angle: 0, speed: 0, hit: 9, x: g.position.x };
+    return { g, width: width * LETTER, angle: 0, speed: 0, hit: 9, x: g.position.x, landed: false, hop: 0, rise: 0, base: g.position.z };
   });
   const puffs = letters.map(() => Array.from({ length: 3 }, () => glow(0xb9a78a, 1, 0, 0, 0, world, 0)));
+
+  // Ustad Ji himself: a round, kind expert in a pakol and a waistcoat, with the logo's moustache and a lantern
+  const ustad = new THREE.Group(), trunk = new THREE.Group(), head = new THREE.Group();
+  world.add(ustad);
+  ustad.add(trunk);
+  const cotton = paint(0xd9ccb0), vest = paint(0x14211f, { roughness: 0.8 }), skin = paint(0xb87a4e, { roughness: 0.6 }), wool = paint(0x7d6446), dark = paint(0x120d0a, { roughness: 0.5 });
+  const gold = paint(0xe0b562, { metalness: 0.55, roughness: 0.4, emissive: 0x8a5a18, emissiveIntensity: 0.5 }), shawl = paint(0x5c1a14, { side: THREE.DoubleSide });
+  const turned = (shape, look, parent, deep = 0.78) => { const m = mesh(new THREE.LatheGeometry(shape.map(([x, y]) => new THREE.Vector2(x, y)), 36), look, 0, 0, 0, parent); m.scale.z = deep; return m; };
+  turned([[0.29, 0.42], [0.285, 0.44], [0.27, 0.7], [0.3, 0.92], [0.285, 1.14], [0.22, 1.32], [0.1, 1.42], [0, 1.43]], cotton, trunk);
+  for (const side of [-1, 1]) { // the waistcoat, open at the front
+    const half = mesh(new THREE.LatheGeometry([[0.29, 0.74], [0.325, 0.92], [0.31, 1.14], [0.245, 1.33], [0.12, 1.43]].map(([x, y]) => new THREE.Vector2(x, y)), 24, side > 0 ? 0.24 : Math.PI, Math.PI - 0.24), vest, 0, 0, 0, trunk);
+    half.scale.z = 0.8;
+    half.material.side = THREE.DoubleSide;
+  }
+  for (let i = 0; i < 4; i++) mesh(new THREE.SphereGeometry(0.014, 10, 8), gold, 0.095, 0.84 + i * 0.12, 0.262 - Math.max(0, i - 2) * 0.03, trunk);
+  const wrap = mesh(new THREE.TorusGeometry(0.2, 0.062, 12, 36), shawl, 0, 1.36, 0, trunk);
+  wrap.rotation.x = Math.PI / 2 - 0.12;
+  wrap.scale.set(1, 0.85, 0.8);
+  const tail = box(0.13, 0.62, 0.035, shawl, -0.17, 1.06, 0.24, trunk);
+  tail.rotation.z = 0.06;
+  const legs = [-1, 1].map((side) => {
+    const leg = new THREE.Group();
+    leg.position.set(side * 0.11, 0.62, 0);
+    ustad.add(leg);
+    mesh(new THREE.CylinderGeometry(0.115, 0.075, 0.56, 16), cotton, 0, -0.28, 0, leg);
+    mesh(new THREE.SphereGeometry(0.09, 16, 10), dark, 0, -0.57, 0.05, leg).scale.set(0.8, 0.5, 1.5);
+    return leg;
+  });
+  const arms = [-1, 1].map((side) => {
+    const arm = new THREE.Group(), fore = new THREE.Group();
+    arm.position.set(side * 0.25, 1.28, 0);
+    trunk.add(arm);
+    mesh(new THREE.SphereGeometry(0.085, 14, 10), cotton, 0, 0, 0, arm);
+    mesh(new THREE.CylinderGeometry(0.082, 0.07, 0.3, 14), cotton, 0, -0.15, 0, arm);
+    fore.position.y = -0.3;
+    arm.add(fore);
+    mesh(new THREE.SphereGeometry(0.07, 14, 10), cotton, 0, 0, 0, fore);
+    mesh(new THREE.CylinderGeometry(0.07, 0.078, 0.26, 14), cotton, 0, -0.13, 0, fore);
+    mesh(new THREE.SphereGeometry(0.058, 14, 10), skin, 0, -0.29, 0, fore);
+    return { arm, fore };
+  });
+  head.position.y = 1.59;
+  head.scale.setScalar(0.92);
+  trunk.add(head);
+  mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.16, 14), skin, 0, -0.17, 0, head);
+  mesh(new THREE.SphereGeometry(0.19, 32, 24), skin, 0, 0, 0, head).scale.set(1, 1.02, 0.95);
+  mesh(new THREE.SphereGeometry(0.043, 16, 12), skin, 0, 0.0, 0.2, head).scale.set(0.9, 1.1, 1);
+  for (const side of [-1, 1]) {
+    mesh(new THREE.SphereGeometry(0.045, 12, 10), skin, side * 0.188, 0, 0, head).scale.x = 0.5;
+    const smile = mesh(new THREE.TorusGeometry(0.032, 0.0095, 8, 20, Math.PI), dark, side * 0.076, 0.035, 0.172, head, false); // smiling eyes, as in the logo
+    smile.rotation.y = side * 0.35;
+    const brow = mesh(new THREE.SphereGeometry(0.04, 12, 8), wool, side * 0.078, 0.098, 0.168, head, false);
+    brow.scale.set(1.15, 0.26, 0.4);
+    brow.rotation.z = side * -0.15;
+  }
+  const outlines = MOUSTACHE.map((line) => new THREE.Shape(line.map(([x, y]) => new THREE.Vector2(x, y))));
+  const moustache = mesh(new THREE.ExtrudeGeometry(outlines, { depth: 0.05, bevelEnabled: true, bevelSize: 0.006, bevelThickness: 0.012, bevelSegments: 2 }), gold, -0.012, -0.065, 0.188, head);
+  moustache.scale.set(0.52, 0.52, 0.5);
+  mesh(new THREE.CylinderGeometry(0.2, 0.19, 0.1, 32), wool, 0, 0.2, 0, head);
+  for (const [y, size, thick] of [[0.125, 0.18, 0.042], [0.17, 0.186, 0.038]]) mesh(new THREE.TorusGeometry(size, thick, 12, 40), wool, 0, y, 0, head).rotation.x = Math.PI / 2;
+  mesh(new THREE.SphereGeometry(0.2, 28, 12, 0, 6.3, 0, 1.57), wool, 0, 0.25, 0, head).scale.y = 0.24;
+  const lantern = new THREE.Group();
+  lantern.position.y = -0.33;
+  arms[1].fore.add(lantern);
+  const handle = mesh(new THREE.TorusGeometry(0.06, 0.007, 8, 24), gold, 0, -0.03, 0, lantern, false);
+  for (const [y, size] of [[-0.09, 0.055], [-0.29, 0.075]]) mesh(new THREE.CylinderGeometry(size * 0.8, size, 0.035, 14), gold, 0, y, 0, lantern, false);
+  const flameLook = lit(0xffc46a);
+  flameLook.color.multiplyScalar(3);
+  mesh(new THREE.SphereGeometry(0.048, 14, 12), flameLook, 0, -0.19, 0, lantern, false).scale.y = 1.4;
+  const lanternGlow = glow(WARM, 1.1, 0, -0.19, 0, lantern, 0.4), lanternLight = new THREE.PointLight(0xffbb70, 0, 9, 1.5);
+  world.add(lanternLight);
+  ustad.scale.set(...(narrow ? [1.04, 1.12, 1.04] : [1.1, 1.22, 1.1]));
+  const tinted = [cotton, skin, wool, shawl];
+  for (const look of tinted) look.userData.own = look.color.clone();
+  ustad.traverse((m) => { // small parts need no shadow and no reflection, which keeps slower computers smooth
+    if (!m.isMesh) return;
+    m.geometry.computeBoundingSphere();
+    if (m.geometry.boundingSphere.radius < 0.13) { m.castShadow = false; m.layers.set(1); }
+  });
+  const says = document.createElement("div");
+  says.className = "says";
+  says.hidden = true;
+  host.append(says);
+  const him = { x: SPOTS.hero[0], z: SPOTS.hero[1], turn: 0, step: 0, going: 0, spot: null, talk: 0, words: "", joy: 0, up: 0, point: 0, sad: 0 };
+  function say(words, seconds) { him.words = words; him.talk = seconds; }
 
   // Sales valley: a stack of coins for every week, and thin rings where the missing coins should be
   const coinShape = new THREE.CylinderGeometry(1, 1, 1, 40), coinLook = new THREE.MeshStandardMaterial({ color: 0xffb648, metalness: 1, roughness: 0.36, envMapIntensity: 3 });
@@ -399,7 +488,7 @@ function start() {
   tag.position.set(-13, 0, -21);
   tag.rotation.y = 0.85;
   world.add(tag);
-  const poster = paint(0xffffff, { map: signboard("سیل", "#8f2c08", 1.6, "SALE"), emissive: 0xff7a2a, emissiveIntensity: 0.05, side: THREE.DoubleSide });
+  const poster = paint(0xffffff, { map: signboard("سیل", "#5e1a14", 1.6, "SALE"), emissive: 0xff7a2a, emissiveIntensity: 0.05, side: THREE.DoubleSide });
   mesh(new THREE.PlaneGeometry(3.4, 2.1), poster, 0, 2.3, 0.08, tag);
   box(3.6, 2.3, 0.1, wood, 0, 2.3, 0, tag);
   for (const x of [-1.3, 1.3]) box(0.12, 1.3, 0.12, wood, x, 0.6, 0, tag);
@@ -494,6 +583,14 @@ function start() {
   world.add(rain);
   const loose = (count) => { const m = many(coinShape, coinLook, count, (d) => d.scale.setScalar(0.0001)); return { m, seeds: Array.from({ length: count }, () => [random(), random(), random(), random() * 6.28]) }; };
   const stream = loose(phone ? 80 : 150), burst = loose(130), dropping = loose(24);
+  const sparks = loose(phone ? 60 : 110), spray = sparks.seeds.map(() => ({ life: 0 })); // coins knocked out of the street
+  let nextSpark = 0;
+  function knock(x, y, z, count, force) {
+    for (let i = 0; i < count; i++) {
+      const a = random() * 6.28, out = between(0.5, 2.4) * force;
+      Object.assign(spray[nextSpark++ % spray.length], { life: between(1.6, 3), x, y, z, vx: Math.cos(a) * out, vy: between(2.5, 6) * force, vz: Math.sin(a) * out * 0.7, spin: random() * 6 });
+    }
+  }
 
   // Picture: a soft glow around bright things, then film colour
   const composer = new THREE.EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: phone ? 2 : 4 }));
@@ -503,9 +600,11 @@ function start() {
   composer.addPass(new THREE.OutputPass());
 
   // Everything that changes
-  const eye = V(narrow ? 1 : 2, narrow ? 5 : 3.4, narrow ? 27 : 23), look = V(-2, 1.6, 2), toEye = V(), toLook = V(), spot = V();
+  const HIGH = V(narrow ? 2 : 5.5, narrow ? 13 : 10.5, narrow ? 31 : 27), eye = HIGH.clone(), look = V(-2.5, 0.5, 2), toEye = V(), toLook = V(), spot = V();
   let opened = null, wet = 0, scan = 0, open = 0, wait = 0, off = 0, flow = 0, bright = 0, seenBurst = 0, burstAge = 9, mx = 0, my = 0, px = 0, py = 0, begun = null, shake = 0, up = 0;
   addEventListener("pointermove", (e) => { mx = e.clientX / innerWidth - 0.5; my = e.clientY / innerHeight - 0.5; });
+  let poke = null, flash = 0, dead = 1, begged = 0;
+  addEventListener("pointerdown", (e) => { if (!still && !e.target.closest("a, button, input, form, summary, section")) poke = [e.clientX, e.clientY]; });
   const ease = (from, to, speed, dt) => still ? to : from + (to - from) * (1 - Math.exp(-speed * dt));
   const colour = new THREE.Color(), cold = new THREE.Color(ICE), hot = new THREE.Color(WARM);
 
@@ -526,8 +625,9 @@ function start() {
     rings.castShadow = rings.receiveShadow = false;
     valley.userData.r = r;
     up = still ? 1 : 0;
-    letters.forEach((l) => { l.angle = still && s.normal ? 1 : 0; l.speed = 0; l.hit = 9; });
+    letters.forEach((l) => { l.angle = still && s.normal ? 1 : 0; l.speed = 0; l.hit = 9; l.landed = still; l.hop = l.rise = 0; });
     begun = null;
+    begged = 0;
   }
 
   function target(s) {
@@ -540,29 +640,125 @@ function start() {
     return { live, into };
   }
 
-  // Letters fall one after another, bounce once, shake the camera and raise dust
+  // The letters crash down from the sky. When the lights fail they topple, and later they keep trying to get up.
   function drawLetters(s, dt, age) {
     letters.forEach((l, i) => {
-      const down = s.normal > 0 && i >= (s.raised || 0), start = 2.2 + i * 0.16;
+      const down = s.normal > 0 && i >= (s.raised || 0), start = FALLS + i * 0.15, drop = still ? 1 : clamp((age - 0.35 - i * 0.24) / 0.5);
+      if (drop >= 1 && !l.landed) { l.landed = true; l.hit = 0; shake = 0.75; knock(l.x, 0.2, l.base + 0.4, 3, 0.7); }
       if (still) l.angle = down ? 1 : 0;
       else if (down && age > start) {
         l.speed += (1.2 + l.angle * 9) * dt;
         l.angle += l.speed * dt;
-        if (l.angle >= 1) { l.angle = 1; if (l.speed > 1.2) { if (l.hit > 5) { l.hit = 0; shake = 1; } l.speed *= -0.22; } else l.speed = 0; }
-      } else if (!down) { l.angle = ease(l.angle, 0, 1.5, dt); l.speed = 0; }
-      const lean = FALL[i] * l.angle, slide = l.angle * l.angle;
+        if (l.angle >= 1) { l.angle = 1; if (l.speed > 1.2) { if (l.hit > 0.8) { l.hit = 0; shake = 1.2; knock(l.x, 0.3, l.base + 0.5, 4, 0.9); } l.speed *= -0.22; } else l.speed = 0; }
+      } else if (!down) {
+        if (l.angle > 0.9 && !still) knock(l.x, 0.4, l.base, 12, 1.2);
+        l.angle = ease(l.angle, 0, 1.5, dt); l.speed = 0;
+      }
+      if (l.hop || l.rise) { // up in the air after a poke, or after trying to stand
+        l.rise -= 13 * dt;
+        l.hop += l.rise * dt;
+        if (l.hop <= 0) { l.hop = l.rise = 0; l.hit = 0; shake = Math.max(shake, 0.35); }
+      }
+      const struggle = l.hop * 0.35, lean = FALL[i] * l.angle * (1 - Math.min(0.5, struggle)), slide = l.angle * l.angle;
       l.g.rotation.set(-0.05 * l.angle, 0, lean);
       l.g.position.x = l.x + slide * (narrow ? -0.12 : 0.1) * i;
-      l.g.position.y = 0.03 + Math.abs(Math.sin(lean)) * l.width * 0.5;
+      l.g.position.y = 0.03 + Math.abs(Math.sin(lean)) * l.width * 0.5 + (1 - drop * drop) * 15 + l.hop;
+      l.g.visible = drop > 0;
       l.hit += dt;
       puffs[i].forEach((p, j) => {
         p.position.set(l.x + (j - 1) * 0.7 * (1 + l.hit), 0.25 + l.hit * 0.25, l.g.position.z + 0.3);
         p.scale.set(1 + l.hit * 2.6, 0.7 + l.hit * 1.1, 1);
-        p.material.opacity = l.hit < 1.8 ? 0.22 * (1 - l.hit / 1.8) : 0;
+        p.material.opacity = l.hit < 1.8 ? 0.26 * (1 - l.hit / 1.8) : 0;
       });
     });
+    // Every few seconds the fallen word tries again, in a wave
+    const round = Math.floor((age - FALLS - 5) / 6.5), within = (age - FALLS - 5) % 6.5;
+    if (!still && round >= 0 && s.normal > 0 && window.flight.into < 0.6) {
+      const turn = round * 5 + Math.min(5, Math.floor(within / 0.11) + 1);
+      for (; begged < turn; begged++) { const l = letters[begged % 5]; if (l.angle > 0.9 && !l.hop) l.rise = 2.7; }
+    }
     letterLook.emissive.setHex(0xff8a2a);
     letterLook.emissiveIntensity = 0.05;
+  }
+
+  const onScreen = (x, y, z, w, h) => { const p = spot.set(x, y, z).project(camera); return p.z < 1 ? [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h] : null; };
+
+  // Ustad Ji walks to where the story is, holds up his lantern, points at what matters and talks
+  function drawUstad(s, dt, t, age, live, into, w, h, wide) {
+    const name = live ? (s.view === "shop" ? "hero" : s.view) : window.flight.out > 0.12 ? "sales" : into > 0.55 ? "inside" : "hero";
+    const [gx, gz] = SPOTS[name];
+    if (still) { him.x = gx; him.z = gz; }
+    else if (name === "hero" && age < FALLS + 1) { him.x = gx + (narrow ? 2.6 : 5.6); him.z = gz - 0.4; } // he waits outside the picture until SALES has fallen
+    else if (Math.hypot(gx - him.x, gz - him.z) > 8) {
+      const p = onScreen(him.x, 1, him.z, w, h);
+      if (!p || p[0] < -60 || p[0] > w + 60 || him.z > camera.position.z) { him.x = gx + (gx > 0.5 ? 1 : -1) * 2.6; him.z = gz - 1.6; }
+    }
+    if (him.spot !== name) {
+      him.spot = name;
+      him.said = false;
+    }
+    const dx = gx - him.x, dz = gz - him.z, left = Math.hypot(dx, dz), pace = still || left < 0.03 ? 0 : Math.min(Math.max(0.5, left * 1.1), left > 8 ? 6 : 2.3);
+    if (pace) { const go = Math.min(left, pace * dt); him.x += (dx / left) * go; him.z += (dz / left) * go; him.step += pace * dt * 4.6; }
+    him.going = ease(him.going, pace > 0.55 ? 1 : 0, 7, dt);
+    const face = him.going > 0.5 ? Math.atan2(dx, dz) : Math.atan2(camera.position.x - him.x, camera.position.z - him.z) + (name === "sales" ? 0.5 : name === "gate" ? -0.35 : 0);
+    let bend = ((face - him.turn + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+    him.turn += still ? bend : bend * (1 - Math.exp(-6 * dt));
+
+    const here = left < 0.4;
+    if (here && !him.said && !still) { // one line when he arrives
+      him.said = true;
+      if (name === "hero" && s.normal > 0 && !s.raised) say("Fikar na karo. Main dekhta hoon.", 5);
+    }
+    if (s.gate !== him.gate) { if (name === "gate" && s.gate === "open") { say("Manzoor! Chalo shuru karte hain.", 4.5); him.joy = 1.8; } him.gate = s.gate; }
+    if (name === "gate" && here && s.gate === "waiting" && him.talk <= 0 && !him.asked && !still) { him.asked = true; say("Aap haan kahein, tab hi.", 6); }
+    if (s.gate === "closed") him.asked = false;
+    if (s.burst !== him.burst) { if (him.burst !== undefined && s.burst > him.burst) { him.joy = 3.2; say("Dekha? Wapas aa gaye!", 4.5); } him.burst = s.burst; }
+
+    // Bright lights on white cotton burn out, so his clothes darken a little under them
+    him.shade = ease(him.shade ?? 1, name === "ice" ? 0.24 : name === "gate" ? 0.5 : 0.85, 2, dt);
+    for (const look of tinted) look.color.copy(look.userData.own).multiplyScalar(him.shade);
+
+    // Pose
+    him.joy = Math.max(0, him.joy - dt);
+    const walk = him.going, swing = Math.sin(him.step) * walk, idle = 1 - walk, jump = him.joy > 0 ? Math.abs(Math.sin(him.joy * 6)) : 0, chat = him.talk > 0 ? 1 : 0;
+    him.up = ease(him.up, jump ? 2.6 : here ? (["ice", "sales", "tag", "days"].includes(name) ? 1.75 : 1.25) : 0.75, 4, dt);
+    him.point = ease(him.point, jump ? 2.6 : here && ["sales", "tag", "days", "inside"].includes(name) ? 1.35 : here && name === "hero" ? 0.55 + chat * 0.5 : here && name === "gate" && s.gate === "open" ? 1.4 : 0.1, 4, dt);
+    ustad.position.set(him.x, jump * 0.28, him.z);
+    ustad.rotation.y = him.turn;
+    legs[0].rotation.x = swing * 0.75;
+    legs[1].rotation.x = -swing * 0.75;
+    trunk.position.y = Math.abs(Math.cos(him.step)) * 0.035 * walk + Math.sin(t * 1.9) * 0.008 * idle;
+    trunk.rotation.z = Math.sin(him.step) * 0.045 * walk + Math.sin(t * 0.9) * 0.018 * idle;
+    trunk.rotation.x = walk * 0.07;
+    head.rotation.set(chat * Math.sin(t * 7) * 0.07 + (name === "hero" && here && !chat ? 0.06 : 0), idle * Math.sin(t * 0.63) * 0.38 * (chat ? 0.2 : 1), idle * Math.sin(t * 1.1) * 0.05);
+    moustache.rotation.z = chat * Math.sin(t * 13) * 0.07 + Math.max(0, Math.sin(t * 0.8) - 0.93) * Math.sin(t * 22) * 0.9; // it twitches when he thinks
+    arms[1].arm.rotation.set(-him.up * 0.62 + swing * 0.12, 0, 0.16 + (jump ? 0.3 : 0.12));
+    arms[1].fore.rotation.x = -him.up * 0.5;
+    arms[0].arm.rotation.set(-him.point * (jump ? 1 : 0.55) - swing * 0.55 + chat * Math.sin(t * 5) * 0.12, 0, -0.14 - (jump ? 0.3 : him.point * 0.62));
+    arms[0].fore.rotation.x = -0.25 - him.point * 0.35 - chat * (0.3 + Math.sin(t * 6.2) * 0.22);
+    ustad.updateMatrixWorld(true);
+    lantern.rotation.set(-arms[1].arm.rotation.x - arms[1].fore.rotation.x + Math.sin(t * 2.3) * 0.08 + swing * 0.25, 0, Math.sin(t * 1.7) * 0.1);
+    lantern.updateMatrixWorld(true);
+    const flicks = still ? 1 : 0.9 + Math.sin(t * 9.1) * 0.06 + Math.sin(t * 15.7) * 0.05;
+    lanternLight.position.setFromMatrixPosition(lanternGlow.matrixWorld);
+    lanternLight.position.x += Math.sin(him.turn) * 0.45;
+    lanternLight.position.z += Math.cos(him.turn) * 0.45;
+    lanternLight.position.y += 0.15;
+    lanternLight.intensity = 2.6 * flicks;
+    lanternGlow.material.opacity = 0.4 * flicks;
+    him.talk = Math.max(0, him.talk - dt);
+    says.hidden = !him.talk || still;
+    if (!says.hidden) { if (says.textContent !== him.words) says.textContent = him.words; float(says, spot.set(him.x, narrow ? 2.2 : 2.35, him.z), w, h, wide, 0, wide && into < 0.5 ? w : 0); }
+  }
+
+  // Click the word, or Ustad Ji
+  function poked(s, w, h) {
+    const [x, y] = poke;
+    poke = null;
+    if (window.flight.into > 0.4) return;
+    const near = (p, reach) => p && Math.hypot(p[0] - x, p[1] - y) < reach, size = Math.min(w * 0.3, h) * 0.13;
+    if (near(onScreen(him.x, 1.1, him.z, w, h), size * 1.5)) { him.joy = 1; say(["Ji janab?", "Pehle masla, phir ilaaj.", "Hisaab jhoot nahi bolta."][Math.floor(random() * 3)], 3); return; }
+    for (const l of letters) if (l.landed && !l.hop && near(onScreen(l.g.position.x, 0.75, l.base, w, h), size)) { l.rise = 5.4; knock(l.g.position.x, 0.5, l.base + 0.4, 12, 1.1); shake = 0.4; return; }
   }
 
   function put(m, i, x, y, z, a, b, c, r, h) { dummy.position.set(x, y, z); dummy.rotation.set(a, b, c); dummy.scale.set(r, h, r); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); }
@@ -576,15 +772,16 @@ function start() {
     const age = now - begun;
 
     // Camera, carried by hand: it breathes a little and never stops dead
-    const { live, into } = target(s), arrive = still ? 1 : Math.min(1, age / 4), speed = live ? 1.25 : arrive < 1 ? 0.9 : 6, trip = eye.distanceTo(toEye);
+    const { live, into } = target(s), arrive = still ? 1 : Math.min(1, age / 5), speed = live ? 1.25 : arrive < 1 ? 0.55 + arrive * 1.2 : 6, trip = eye.distanceTo(toEye);
     if (!waiting || still) for (const k of ["x", "y", "z"]) { eye[k] = ease(eye[k], toEye[k], speed, dt); look[k] = ease(look[k], toLook[k], speed * 1.2, dt); }
     px = ease(px, mx, 2.4, dt);
     py = ease(py, my, 2.4, dt);
     shake = still ? 0 : shake * Math.exp(-7 * dt);
     const hand = still ? 0 : 1;
-    camera.position.set(eye.x + px * 1.2 + hand * (Math.sin(t * 0.31) * 0.09 + Math.sin(t * 0.83) * 0.02), Math.max(0.5, eye.y - py * 0.5 + hand * Math.sin(t * 0.47) * 0.05 + Math.sin(t * 61) * shake * 0.07), eye.z);
+    camera.position.set(eye.x + px * 1.2 + hand * (Math.sin(t * 0.19) * 0.5 * (1 - clamp(into * 3)) + Math.sin(t * 0.31) * 0.09 + Math.sin(t * 0.83) * 0.02), Math.max(0.5, eye.y - py * 0.5 + hand * Math.sin(t * 0.47) * 0.05 + Math.sin(t * 61) * shake * 0.07), eye.z);
     camera.lookAt(look);
     camera.rotateZ(hand * Math.sin(t * 0.23) * 0.004 + Math.sin(t * 47) * shake * 0.006);
+    camera.updateMatrixWorld();
     const w = host.clientWidth, h = host.clientHeight, wide = innerWidth >= 960;
     off = ease(off, smooth(clamp(into * 1.4)), 5, dt);
     if (wide) camera.setViewOffset(w, h, w * 0.2 * off, h * 0.175 * (1 - off), w, h); // room for the receipt on the right
@@ -594,18 +791,28 @@ function start() {
     }
 
     drawLetters(s, dt, age);
+    drawUstad(s, dt, t, age, live, into, w, h, wide);
+    if (poke) poked(s, w, h);
+
+    // The moment sales fall: lightning, and the whole lane loses its lights
+    const since = age - (FALLS - 0.35), failing = !still && s.normal > 0 && since > 0 && since < 3;
+    flash = failing ? Math.max(0, 1 - since * 7) + Math.max(0, 0.8 - Math.abs(since - 0.3) * 9) : 0;
+    dead = still || !(s.normal > 0) ? 1 : failing ? (since < 0.12 ? 1 : since < 1.5 ? 0.04 : Math.sin(since * 40) > 0.1 ? 0.9 : 0.15) : 1;
+    moon.intensity = 1.7 + flash * 16;
+    world.background.setRGB(0.0015 + flash * 0.16, 0.0024 + flash * 0.23, 0.0037 + flash * 0.3);
+    bulbLook.color.setHex(0xffd08c).multiplyScalar(0.05 + 2.55 * dead);
 
     // The shop shines as brightly as it sells, and its lamps stutter when sales are down
     const weak = 1 - s.glow, flicker = still ? 1 : 1 - weak * (Math.sin(t * 13) * Math.sin(t * 5.3) > 0.62 ? 0.8 : 0), at = (z, reach) => clamp(1 - Math.abs(eye.z - z) / reach);
     bright = ease(bright, 0.45 + 0.55 * s.glow, 1.4, dt);
-    const b = bright * flicker;
+    const b = bright * flicker * dead;
     inside.intensity = 34 * b;
     spill.intensity = eye.z > -4 ? 120 * b : 0;
     spill.castShadow = eye.z > -4;
     aura.material.opacity = 0.22 * b * (1 - clamp(into * 1.5));
     sign.material.emissiveIntensity = 0.55 * b;
     lampLook.color.setHex(LAMP).multiplyScalar(0.6 + 3 * b);
-    lane.forEach((l, i) => { l.intensity = 15 + Math.sin(t * 1.7 + i * 2) * 1.5; });
+    lane.forEach((l, i) => { l.intensity = (15 + Math.sin(t * 1.7 + i * 2) * 1.5) * (0.08 + 0.92 * dead); });
     steam.forEach((p) => { const k = (p.userData.k + t * 0.16) % 1; p.position.set(-1.45 + Math.sin(k * 5 + p.userData.k * 9) * 0.08 * k, 1.35 + k * 1, 0.2); p.scale.setScalar(0.18 + k * 0.6); p.material.opacity = 0.16 * Math.sin(k * Math.PI) * b; });
 
     // Coins drop onto their stacks as the camera arrives; the missing weeks stay thin outlines
@@ -732,6 +939,20 @@ function start() {
       });
       stream.m.instanceMatrix.needsUpdate = true;
     }
+    let flying = 0;
+    spray.forEach((c, i) => {
+      c.life = Math.max(0, c.life - dt);
+      if (c.life) {
+        flying++;
+        c.vy -= 11 * dt;
+        c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt;
+        if (c.y < 0.04) { c.y = 0.04; c.vy *= -0.35; c.vx *= 0.6; c.vz *= 0.6; }
+        const rolling = c.vy * c.vy > 0.3 ? 1 : 0;
+        put(sparks.m, i, c.x, c.y, c.z, rolling * (c.spin + t * 9), c.spin, rolling * t * 5, 0.11 * Math.min(1, c.life * 3), 0.024);
+      } else put(sparks.m, i, 0, -9, 0, 0, 0, 0, 0.0001, 0.0001);
+    });
+    sparks.m.visible = flying > 0;
+    sparks.m.instanceMatrix.needsUpdate = true;
     if (s.burst !== seenBurst) { seenBurst = s.burst; burstAge = 0; }
     burstAge += dt;
     burst.m.visible = burstAge < 5 && !still;
@@ -743,7 +964,7 @@ function start() {
       burst.m.instanceMatrix.needsUpdate = true;
     }
     if (hud) hud.textContent = `${[eye.x, eye.y, eye.z].map((n) => (n < 0 ? "-" : "+") + Math.abs(n).toFixed(1).padStart(4, "0")).join(" ")}`;
-    composer.render(dt);
+    if (!window.skipDrawing) composer.render(dt);
     if (window.slowTest) window.drawn = renderer.info.render;
     if (!told) { told = true; window.worldReady = true; document.dispatchEvent(new Event("world")); }
   }
@@ -757,10 +978,10 @@ function start() {
     label.dataset.words = key;
     label.replaceChildren(...lines.map((line, i) => Object.assign(document.createElement(i ? "span" : "b"), { textContent: line })));
   }
-  function float(label, at, w, h, wide, lean) {
+  function float(label, at, w, h, wide, lean, free) { // free: this much room, right up to the top
     at.project(camera);
-    const half = label.offsetWidth / 2 + 6, tall = label.offsetHeight, room = wide ? w * 0.56 : w, hidden = wide ? 0 : Math.max(0, -host.getBoundingClientRect().top);
-    const x = Math.min(room - half, Math.max(half, ((at.x + 1) / 2) * w + lean * half)), y = Math.max(hidden + tall + (wide ? 196 : 134), ((1 - at.y) / 2) * h - 36);
+    const half = label.offsetWidth / 2 + 6, tall = label.offsetHeight, room = free || (wide ? w * 0.56 : w), hidden = wide ? 0 : Math.max(0, -host.getBoundingClientRect().top);
+    const x = Math.min(room - half, Math.max(half, ((at.x + 1) / 2) * w + lean * half)), y = Math.max(hidden + tall + (free ? 12 : wide ? 196 : 134), ((1 - at.y) / 2) * h - 36);
     label.style.transform = `translate(-50%, -100%) translate(${x}px, ${y}px)`;
   }
   function points(count, color, size, make) {
@@ -789,7 +1010,7 @@ function start() {
   }
 
   // Draw only while the world can be seen. With animation paused, draw only when something changes.
-  // On a slow device the picture gets softer instead of jerky. window.slowTest lets a test machine without a graphics card catch up.
+  // On a slow device the picture gets softer instead of jerky. window.slowTest lets a test machine without a graphics card catch up, or step through the film by hand.
   let last = 0, seen = true, pending = false, slow = 0, frames = 0;
   function loop(ms) {
     pending = false;
@@ -800,7 +1021,8 @@ function start() {
     if (seen && !document.hidden) frame(now, dt);
     if (!still && seen && !document.hidden) draw();
   }
-  function draw() { if (!pending) { pending = true; requestAnimationFrame(loop); } }
+  if (window.slowTest === "steps") window.stepScene = frame;
+  function draw() { if (window.slowTest !== "steps" && !pending) { pending = true; requestAnimationFrame(loop); } }
   new IntersectionObserver(([e]) => { seen = e.isIntersecting; draw(); }).observe(host);
   new ResizeObserver(resize).observe(host);
   for (const name of ["visibilitychange", "scene"]) document.addEventListener(name, draw);
@@ -863,7 +1085,7 @@ function signboard(urdu, back, shape, english) {
 }
 function stripes() {
   return picture(1024, 256, (c) => {
-    for (let i = 0; i < 16; i++) { c.fillStyle = i % 2 ? "#d9ceb6" : "#a8370c"; c.fillRect(i * 64, 0, 64, 256); }
+    for (let i = 0; i < 16; i++) { c.fillStyle = i % 2 ? "#cfc2a4" : "#5e1a14"; c.fillRect(i * 64, 0, 64, 256); }
     blots(c, c, 90, 1024, 20, 120, 0.06);
   });
 }
