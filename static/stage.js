@@ -941,8 +941,8 @@ function start() {
       him.said = true;
       if (name === "hero" && s.normal > 0 && !s.raised) window.speak("hello");
     }
-    if (s.gate !== him.gate) { if (s.gate === "open") { him.joy = 1.8; celebrate(-52); } him.gate = s.gate; }
-    if (s.burst !== him.burst) { if (him.burst !== undefined && s.burst > him.burst) { him.joy = 3.2; celebrate(-38, 8); } him.burst = s.burst; }
+    if (s.gate !== him.gate) { if (s.gate === "open") { him.joy = 1.8; celebrate(-43, 5.2); } him.gate = s.gate; }
+    if (s.burst !== him.burst) { if (him.burst !== undefined && s.burst > him.burst) { him.joy = 3.2; celebrate(-31, 5); } him.burst = s.burst; }
 
     // Bright lights on white cotton burn out, so his clothes darken a little under them
     him.shade = ease(him.shade ?? 1, name === "ice" ? 0.24 : name === "gate" ? 0.5 : 0.85, 2, dt);

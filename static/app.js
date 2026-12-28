@@ -527,7 +527,7 @@ async function openCompany(id) {
   setScene({ view: "map", rain: false, ghosts: [], gate: "closed", flow: false, map: { id, title: company.title, branches: company.map, marks: {}, sweep: 0, pick: null } });
   const go = el("button", { type: "button", className: "primary", textContent: `Check all ${company.branches} branches` });
   const card = el("section", { className: "card company" }, text("h2", company.title), text("p", "An invented company with mock data.", "by"),
-    el("div", { className: "facts" }, ...[[big(company.sales_after), "sales in 4 weeks"], [`${company.sales_change_pct}%`, "change in sales"], [company.branches, "branches in 13 cities"], [company.sales_rows.toLocaleString("en-US"), "sales in the files"]]
+    el("div", { className: "facts" }, ...[[big(company.sales_after), "sales in 4 weeks"], [`${company.sales_change_pct}%`, "change in sales"], [company.branches, `branches in ${new Set(company.map.map((b) => b.city)).size} cities`], [company.sales_rows.toLocaleString("en-US"), "sales in the files"]]
       .map(([n, what]) => el("p", {}, text("b", n), text("span", what)))),
     text("p", "Each tower is one branch. Its height is its sales. Which one needs help first?"), el("div", { className: "actions" }, go));
   go.onclick = () => { go.parentElement.remove(); scanCompany(); };
