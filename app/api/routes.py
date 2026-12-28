@@ -11,6 +11,7 @@ from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from app import schemas
 from app.agent import campaign, store
+from app.agent.bazaar import Bazaar, checklist, load as load_bazaar
 from app.agent.questions import answer
 from app.agent.runner import WORKING, Runner, TooMany
 from app.config import settings
@@ -272,3 +273,56 @@ def offer_list(run_id: str) -> PlainTextResponse:
 def stop(run_id: str) -> dict:
     _run_or_404(run_id)
     return campaign.stop(run_id)
+
+
+# One campaign for several shops that share a budget
+
+def _bazaar(state: dict) -> dict:
+    public = {k: state[k] for k in ("bazaar_id", "status", "engine", "budget", "round", "events")}
+    shops = [{"shop": s, "title": x["title"], "limits": x["limits"], "approved": x["approved"] is not None}
+             for s, x in state["shops"].items()]
+    return public | {"shops": shops, "checklist": checklist(state)}
+
+
+def _try(action, *args) -> dict:
+    try:
+        return _bazaar(action(*args))
+    except LookupError:
+        raise HTTPException(404, "Campaign not found. Start a new one.") from None
+
+
+@router.post("/bazaars", status_code=201)
+def start_bazaar(body: schemas.StartBazaar, request: Request) -> dict:
+    try:
+        bazaar_id = Bazaar(runner).start(body.shops, body.budget, _visitor(request))
+    except LookupError:
+        raise HTTPException(404, "Business not found") from None
+    return _bazaar(load_bazaar(bazaar_id)[0])
+
+
+@router.get("/bazaars/{bazaar_id}")
+def get_bazaar(bazaar_id: str) -> dict:
+    return _try(lambda: load_bazaar(bazaar_id)[0])
+
+
+@router.post("/bazaars/{bazaar_id}/step")
+def step_bazaar(bazaar_id: str) -> dict:
+    """The agent does one piece of work. Call it until the status is no longer EXAMINING or PLANNING."""
+    return _try(Bazaar(runner).step, bazaar_id)
+
+
+@router.post("/bazaars/{bazaar_id}/change")
+def change_bazaar(bazaar_id: str, body: schemas.Refuse) -> dict:
+    """A shop's refusal or a new shared budget, in English or Roman Urdu."""
+    return _try(Bazaar(runner).change, bazaar_id, body.text)
+
+
+@router.post("/bazaars/{bazaar_id}/approve")
+def approve_shop(bazaar_id: str, body: schemas.ApproveShop) -> dict:
+    """One shop approves its own part. The campaign starts only when every shop has."""
+    return _try(Bazaar(runner).approve, bazaar_id, body.shop, body.fingerprint)
+
+
+@router.post("/bazaars/{bazaar_id}/next")
+def measure_bazaar(bazaar_id: str) -> dict:
+    return _try(Bazaar(runner).two_weeks, bazaar_id)

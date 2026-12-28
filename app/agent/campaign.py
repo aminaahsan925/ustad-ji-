@@ -188,3 +188,11 @@ def trial_people(db: Database, run: dict) -> list[dict]:
     bought = {o["customer_id"]: o for o in outcomes if o["round"] == run["trial_round"]}
     return [{"part": p["part"], "held_back": bool(p["held_back"])}
             | {k: (bought.get(p["customer_id"]) or NOTHING)[k] for k in NOTHING} for p in people]
+
+
+def simulate(seed: str, plan: dict, people: list[dict], typical_bill: int, old_discount_pct: int, gift_cost: int) -> list[dict]:
+    """Two simulated weeks for one shop: everybody in the trial, with what they bought or zeros."""
+    bought = {o["customer_id"]: o for o in simulator.two_weeks(
+        seed, plan["action"], people, typical_bill, plan, old_discount_pct if plan["action"] == "reprice" else 0, gift_cost)}
+    nothing = {"bill": 0, "discount": 0, "gift": 0}
+    return [p | {k: bought.get(p["customer_id"], nothing)[k] for k in nothing} for p in people]

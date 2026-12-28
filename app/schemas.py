@@ -18,6 +18,16 @@ class Refuse(Body):
     text: str = Field(min_length=1, max_length=200, examples=["15% se zyada nahi, budget 40 hazar"])
 
 
+class StartBazaar(Body):
+    shops: list[str] = Field(min_length=2, max_length=5, examples=[["restaurant", "salon", "clothing"]])
+    budget: int = Field(ge=1_000, le=100_000_000, examples=[50_000])
+
+
+class ApproveShop(Body):
+    shop: str = Field(min_length=1, max_length=40, examples=["salon"])
+    fingerprint: str = Field(min_length=16, max_length=16)
+
+
 class Approve(Body):
     plan_version: int = Field(ge=1, examples=[3])
 

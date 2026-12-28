@@ -11,7 +11,7 @@ from app.config import settings
 
 log = logging.getLogger("izafa.planner")
 
-SYSTEM = """You are Dr. Dukaan, an agent that finds where a small business in Pakistan is losing money and fixes it.
+SYSTEM = """You are Ustad Ji, an agent that finds where a small business in Pakistan is losing money and fixes it.
 Goal: find the biggest leak in the sales, build one offer inside the owner's limits, then judge honestly
 whether that offer really worked.
 
@@ -65,30 +65,33 @@ class GeminiPlanner:
         raise PlannerError("Gemini did not respond")
 
     def choose(self, ctx: Context, options: list[str], suspect: str, problem: str = "") -> tuple[str, dict, str]:
-        declarations = [{
-            "name": name, "description": TOOLS[name].about,
-            "parameters_json_schema": {
-                "type": "object",
-                "properties": TOOLS[name].params | {"reason": {"type": "string"}},
-                "required": [*TOOLS[name].params, "reason"],
-            },
-        } for name in options]
-        prompt = json.dumps({
+        tool, args = self.pick(SYSTEM, {name: (TOOLS[name].about, TOOLS[name].params) for name in options}, {
             "owner_blames": suspect, "phase": ctx.status, "owner_refused_last_offer": ctx.replanning,
             "limits": ctx.limits,
             "results_so_far": ctx.results, "fix_this_problem": problem or None,
-        }, default=str)
-        response = self._generate(prompt, {
-            "system_instruction": SYSTEM, "temperature": 0,
+        })
+        reason = str(args.pop("reason", "")).strip()
+        return tool, args, reason
+
+    def pick(self, system: str, tools: dict[str, tuple[str, dict]], situation: dict) -> tuple[str, dict]:
+        """Ask Gemini for exactly one tool call. `tools` maps a name to its description and parameters."""
+        declarations = [{
+            "name": name, "description": about,
+            "parameters_json_schema": {
+                "type": "object",
+                "properties": params | {"reason": {"type": "string"}},
+                "required": [*params, "reason"],
+            },
+        } for name, (about, params) in tools.items()]
+        response = self._generate(json.dumps(situation, default=str), {
+            "system_instruction": system, "temperature": 0,
             "tools": [{"function_declarations": declarations}],
-            "tool_config": {"function_calling_config": {"mode": "ANY", "allowed_function_names": options}},
+            "tool_config": {"function_calling_config": {"mode": "ANY", "allowed_function_names": list(tools)}},
         })
         calls = response.function_calls or []
         if not calls:
             raise PlannerError("Gemini did not choose a tool")
-        args = dict(calls[0].args or {})
-        reason = str(args.pop("reason", "")).strip()
-        return calls[0].name, args, reason
+        return calls[0].name, dict(calls[0].args or {})
 
     def write(self, task: str, facts: dict[str, str]) -> str:
         response = self._generate(

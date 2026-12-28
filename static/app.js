@@ -124,7 +124,7 @@ const beat = $("pulse").getContext("2d");
 function pulse() {
   const { width: w, height: h } = beat.canvas, now = window.calm ? 0.8 : performance.now() / 1000, force = loss.won !== null ? 1 : 0.45;
   beat.clearRect(0, 0, w, h);
-  beat.strokeStyle = "#ffb454";
+  beat.strokeStyle = "#e6bd70";
   beat.lineWidth = 3;
   beat.lineJoin = "round";
   beat.beginPath();
@@ -148,13 +148,19 @@ function tick() {
 
 // Start screen
 
-function drawBusiness(b) {
-  current = b;
-  working = null;
+// Puts one business in the 3D street
+function visit(b) {
   const sales = b.weeks.map((w) => w.sales), lost = Math.max(0, b.sales_before - b.sales_now);
   setScene({ name: b.business_id, title: b.title, glow: Math.max(0.15, Math.min(1, 1 - 2 * lost / b.sales_before)), weeks: sales, normal: lost ? Math.max(...sales.slice(0, Math.ceil(sales.length / 2))) : 0,
     view: null, rain: false, scan: false, ghosts: [], thaw: 0, stay: null, tag: null, days: null, gate: "closed", flow: false, raised: 0,
     change: `${b.change_pct > 0 ? "+" : ""}${b.change_pct}% sales`, gap: rs(-lost) });
+  return lost;
+}
+
+function drawBusiness(b) {
+  current = b;
+  working = null;
+  const lost = visit(b);
   Object.assign(loss, { month: lost, since: performance.now(), back: 0, won: null });
   $("counter").hidden = !lost;
   $("log").replaceChildren();
@@ -182,6 +188,7 @@ function reset() {
   source?.close();
   $("upload").hidden = true;
   $("start").hidden = false;
+  together = null;
   runId = null; lastSeq = 0; queue = []; playing = false; planner = "";
   $("story").replaceChildren();
   $("ask").hidden = $("working").hidden = true;
@@ -424,6 +431,209 @@ const show = (type, data) => type === "finished" ? finished() : SHOW[type]?.(dat
 const finished = () => { $("working").hidden = true; $("ask").hidden = false; setScene({ scan: false }); };
 const clearControls = () => document.querySelectorAll(".decide, .live").forEach((n) => n.remove());
 
+// One campaign for several shops that share a budget. The server does one step for each call, and the page shows it.
+
+let together = null; // { id, seen }: the campaign on screen
+
+async function startTogether(budget) {
+  reset();
+  $("start").hidden = true;
+  const mine = session;
+  try {
+    const state = await api("/bazaars", { shops: ["restaurant", "salon", "clothing"], budget });
+    if (mine !== session) return;
+    openTogether(state);
+    workTogether(state);
+  } catch (error) {
+    $("start").hidden = false;
+    showError(error.message);
+  }
+}
+
+function openTogether(state) {
+  together = { id: state.bazaar_id, seen: 0 };
+  history.replaceState(null, "", "#s-" + state.bazaar_id);
+  const shops = state.shops.map((s) => businesses.find((b) => b.business_id === s.shop)).filter(Boolean);
+  loss.month = shops.reduce((sum, b) => sum + Math.max(0, b.sales_before - b.sales_now), 0);
+  Object.assign(loss, { since: performance.now(), back: 0, won: null });
+  $("counter").hidden = !loss.month;
+  $("log").replaceChildren();
+  ScrollTrigger.refresh();
+}
+
+async function workTogether(state) {
+  const mine = session;
+  $("working").hidden = false;
+  setScene({ scan: true });
+  try {
+    await showTogether(state);
+    while (mine === session && ["EXAMINING", "PLANNING"].includes(state.status)) {
+      state = await api(`/bazaars/${together.id}/step`, {});
+      if (mine !== session) return;
+      await showTogether(state);
+    }
+  } catch (error) {
+    if (mine === session) showError(error.message + " Refresh the page to continue.");
+  }
+  if (mine === session) { $("working").hidden = true; setScene({ scan: false }); }
+}
+
+async function showTogether(state, pace = PACE) {
+  const mine = session;
+  for (const e of state.events) {
+    if (e.seq <= together.seen) continue;
+    together.seen = e.seq;
+    TOGETHER[e.type]?.(e.data);
+    if (!pace) continue;
+    $("story").lastElementChild?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    await new Promise((r) => setTimeout(r, pace * (e.data.tool === "examine_shop" ? 3 : 1.5)));
+    if (mine !== session) return;
+  }
+  if (!["EXAMINING", "PLANNING"].includes(state.status)) drawProof(state.checklist);
+}
+
+async function actTogether(card, action, body) {
+  const buttons = card.querySelectorAll("button"), mine = session;
+  buttons.forEach((b) => (b.disabled = true));
+  showError("");
+  try {
+    const state = await api(`/bazaars/${together.id}/${action}`, body);
+    if (mine === session) workTogether(state);
+  } catch (error) {
+    showError(error.message);
+  }
+  buttons.forEach((b) => (b.disabled = false));
+}
+
+const people = (n) => `${n} people`;
+const WRONG = {
+  lost_customers: (r) => `${r.detail.count} customers stopped coming`,
+  discounts: (r) => `${r.detail.offer} leaves only a ${r.detail.margin_pct}% margin`,
+  quiet_day: (r) => `${r.detail.day_name}s are too quiet`,
+};
+
+const STEP = {
+  examine_shop(r) {
+    const b = businesses.find((x) => x.business_id === r.shop);
+    if (b) { visit(b); setScene({ view: "shop", scan: true }); }
+    const rain = r.weather === "CLEARED" ? `Rain explains only ${r.rain_pct}% of the drop, so I rejected that clue. ` : "";
+    log(`${r.shop_title}: ${r.leak ? r.leak_name.toLowerCase() : "nothing to fix"}`, Boolean(r.leak));
+    if (rain) log("Rain theory: rejected");
+    if (r.deal?.blocked.length) log(`${r.shop_title}: ${r.deal.blocked[0].discount_pct}% off blocked`, true);
+    const lines = [`${rain}${r.leak ? `${WRONG[r.leak](r)}. That leak is ${rs(r.size)} every 4 weeks.` : "No leak here is worth your money."}`];
+    if (r.deal?.blocked.length) lines.push(`${r.deal.blocked[0].discount_pct}% off was blocked. ${r.deal.blocked[0].rule}, and this left ${r.deal.blocked[0].actual}. I will use ${r.deal.discount_pct}%.`);
+    const table = el("details", {}, text("summary", "See its three customer groups"), groupTable("Customer groups", ["Group", "People"], r.segments.map((g) => [g.name, g.customers])),
+      r.leak ? text("p", `Target: ${people(r.target)}. Lost profit for each: ${rs(r.stake)} every 4 weeks.`, "by") : null);
+    return [lines, table, Boolean(r.leak)];
+  },
+  split_budget(r) {
+    setScene({ view: "sales" });
+    log(`${r.name}: reaches ${rs(r.reach)}`);
+    const names = Object.fromEntries(businesses.map((b) => [b.business_id, b.title]));
+    return [[Object.entries(r.shops).map(([s, x]) => `${names[s] || s}: ${x.invited ? `${people(x.invited)}, up to ${rs(x.max_cost)}` : "left out"}`).join(". ")], null, false];
+  },
+  compare_plans(r) {
+    log(`Ruled out: ${r.plans[r.ruled_out].name.toLowerCase()}`, true);
+    return [[`${r.plans[r.chosen].name} reaches ${rs(r.more_reach)} more lost profit. ${r.plans[r.ruled_out].name} is ruled out.`], null, false];
+  },
+  check_plan(r) {
+    log(r.passed ? "Margin check: safe" : "Margin check: blocked", !r.passed);
+    return [[r.passed ? `Every part passed. Together they can cost at most ${rs(r.max_cost)} of ${rs(r.budget)}` : "This plan breaks a rule"], null, !r.passed];
+  },
+};
+
+function drawProof(list) {
+  $("proof")?.remove();
+  const card = el("section", { className: "card", id: "proof" }, text("h2", "Checked against the brief"),
+    text("p", "What Merchant Growth asks an agent to do, and where this campaign did it.", "by"),
+    el("ul", { className: "proof" }, ...list.map((c) => el("li", {}, text("span", c.done ? "[x]" : "[ ]"), el("div", {}, text("b", c.rule), text("span", c.evidence, "by"))))));
+  add(card);
+}
+const retire = () => { $("proof")?.remove(); document.querySelectorAll(".shared .primary, .shared form, .live").forEach((n) => n.remove()); };
+
+const TOGETHER = {
+  step(d) {
+    const [found, more, problem] = STEP[d.tool](d.result), item = el("li", { className: problem ? "found" : "done" }, text("h3", d.title), text("p", d.reason, "why"),
+      ...found.map((line) => text("p", line, "out")), more);
+    if (d.planner !== planner && d.planner !== "The only step left") { item.prepend(text("p", "Steps chosen by: " + d.planner, "by")); planner = d.planner; }
+    const last = $("story").lastElementChild;
+    (last?.classList.contains("steps") ? last : add(el("ol", { className: "steps" }))).append(item);
+  },
+  plan(d) {
+    retire();
+    setScene({ view: "gate", gate: "waiting", flow: false });
+    log(`Plan ${d.round}: waiting for every shop`);
+    const part = (p) => {
+      if (p.sits_out) return el("div", { className: "part" }, text("h3", p.title), text("p", `Sits out: ${p.sits_out}.`));
+      const box = el("div", { className: "part" }, text("h3", p.title), text("p", `${p.discount_pct}% off, up to ${rs(p.cap)}, on bills of ${rs(p.min_bill)} or more${p.day_name ? `, ${p.day_name}s only` : ""}.`),
+        text("p", `${people(p.invited)} invited, ${p.held_back} held back to compare. Costs at most ${rs(p.max_cost)}. Each rupee reaches Rs ${p.return.toFixed(2)} of lost profit.`, "by"));
+      box.dataset.shop = p.shop;
+      if (p.approved) box.append(text("p", "Manzoor", "stamp"));
+      else {
+        const yes = el("button", { type: "button", className: "primary", textContent: `${p.title} approves` });
+        yes.onclick = () => actTogether(box, "approve", { shop: p.shop, fingerprint: p.fingerprint });
+        box.append(yes);
+      }
+      return box;
+    };
+    const said = el("input", { required: true, maxLength: 200, autocomplete: "off", placeholder: "Salon: 15% se zyada nahi" });
+    said.setAttribute("aria-label", "What a shop or the organiser says");
+    const example = "The salon says nothing above 15%. Budget is now 40,000.";
+    const form = el("form", { className: "refuse" }, text("label", "Does a shop refuse, or has the budget changed?"),
+      el("div", { className: "row" }, said, el("button", { textContent: "Change it" })),
+      d.round === 1 ? el("button", { type: "button", className: "link", textContent: "Use the example from the brief", onclick: () => { said.value = example; said.focus(); } }) : null);
+    const card = el("section", { className: "card shared" }, text("h2", d.round === 1 ? "One campaign, one budget" : "The new plan"),
+      d.changed ? el("div", {}, text("p", "What changed", "lead"), el("ul", { className: "what" }, ...d.changed.changed.map((x) => el("li", {}, text("span", ">"), text("span", x))))) : null,
+      d.changed?.same.length ? text("p", `Exactly the same: ${d.changed.same.join(", ")}. An approval already given still counts.`) : null,
+      text("p", d.explanation),
+      bars([{ label: d.name, value: d.reach }, { label: `${d.ruled_out}, ruled out`, value: d.other_reach, grey: true }]),
+      text("p", "Lost profit that an offer is put in front of. It is not a forecast of what comes back.", "by"), writer(d.written_by),
+      ...d.parts.map(part), form);
+    form.onsubmit = (e) => { e.preventDefault(); actTogether(form, "change", { text: said.value }); };
+    add(card);
+  },
+  changed(d) {
+    retire();
+    log("A shop said no: new limits", true);
+    setScene({ gate: "closed" });
+    add(el("div", { className: "owner" }, text("p", `“${d.words}”`), text("p", `Understood: ${d.understood.join(". ")}`),
+      text("p", `Read by ${d.read_by === "Gemini" ? "Gemini" : "built-in rules"}. Kept: ${d.kept.join(", ").toLowerCase()}`, "by")));
+  },
+  approved(d) {
+    const box = [...document.querySelectorAll(`.part[data-shop="${d.shop}"]`)].at(-1);
+    box?.querySelector("button")?.remove();
+    box?.append(text("p", "Manzoor", "stamp"));
+    log(`${d.title}: approved`);
+  },
+  launched(d) {
+    retire();
+    setScene({ view: "gate", gate: "open", flow: true });
+    loss.back = performance.now();
+    const box = el("section", { className: "live" }), next = el("button", { type: "button", className: "primary", textContent: "Let 2 weeks pass (simulated)" });
+    next.onclick = () => actTogether(box, "next", {});
+    box.append(el("div", { className: "actions" }, next));
+    add(el("section", { className: "card" }, text("h2", "All three shops are in"), text("p", d.text)));
+    add(box);
+  },
+  results(d) {
+    retire();
+    add(text("p", "Two weeks pass (simulated)", "passed"));
+    const won = d.shops.filter((s) => s.extra_profit > 0).length;
+    setScene({ view: "shop", gate: "closed", flow: false, raised: Math.min(5, won * 2) });
+    if (d.extra_profit > 0) loss.won = d.extra_profit;
+    log(`Real extra profit: ${rs(d.extra_profit)}`, d.extra_profit <= 0);
+    const says = { KEEP: "Keep it", NARROW: "Keep it where it works", STOP: "Stop it" };
+    add(el("section", { className: "card result" }, text("h2", d.extra_profit > 0 ? "The bazaar earned more." : "This campaign did not pay."),
+      el("div", { className: "truth" }, text("span", "Real extra profit, all shops together"), text("strong", rs(d.extra_profit), d.extra_profit > 0 ? "" : "bad")),
+      text("p", d.text),
+      groupTable("Shop by shop", ["Shop", "Offer", "No offer", "Real extra"], d.shops.map((s) => [`${s.title}. ${says[s.decision]}`, `${s.offered_bought} of ${s.offered}`, `${s.held_bought} of ${s.held}`, rs(s.extra_profit)])),
+      text("p", `Given away: ${rs(d.spent)} of the ${rs(d.budget)} budget. Numbers calculated by code.`, "by")));
+  },
+  no_plan(d) { add(el("section", { className: "card" }, text("p", d.text))); },
+  fallback(d) { add(text("p", d.text, "error")); },
+};
+$("together").onsubmit = (e) => { e.preventDefault(); startTogether(Number($("shared").value)); };
+
 // The journey: every offer so far, including the ones that failed
 
 function drawJourney(journey) {
@@ -614,7 +824,14 @@ async function load() {
 
   const saved = location.hash.slice(1);
   try {
-    if (/^b-[0-9a-f]{32}$/.test(saved)) {
+    if (/^s-[0-9a-f]{32}$/.test(saved)) {
+      const state = await api("/bazaars/" + saved.slice(2));
+      $("start").hidden = true;
+      openTogether(state);
+      await showTogether(state, 0);
+      toStory(false);
+      workTogether(state);
+    } else if (/^b-[0-9a-f]{32}$/.test(saved)) {
       businesses.push(await api("/businesses/" + saved.slice(2)));
       drawTabs();
       open(businesses.at(-1));

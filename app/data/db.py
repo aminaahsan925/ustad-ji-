@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS lessons (
     leak TEXT NOT NULL, approach TEXT NOT NULL, decision TEXT NOT NULL, extra_profit INTEGER NOT NULL,
     spent INTEGER NOT NULL, rounds INTEGER NOT NULL, simulated INTEGER NOT NULL, text TEXT NOT NULL,
     PRIMARY KEY (journey_id, cycle));
+CREATE TABLE IF NOT EXISTS bazaars (
+    bazaar_id TEXT PRIMARY KEY, visitor TEXT NOT NULL, engine TEXT NOT NULL, created_at DOUBLE PRECISION NOT NULL,
+    version INTEGER NOT NULL, state TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY, journey_id TEXT NOT NULL REFERENCES journeys (journey_id) ON DELETE CASCADE,
     cycle INTEGER NOT NULL, data_version INTEGER NOT NULL, carried TEXT NOT NULL, measured_to TEXT, business_id TEXT NOT NULL REFERENCES businesses (business_id) ON DELETE CASCADE,

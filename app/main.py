@@ -1,4 +1,4 @@
-"""Dr. Dukaan. Run locally: uvicorn app.main:app --reload"""
+"""Ustad Ji. Run locally: uvicorn app.main:app --reload"""
 
 import logging
 from contextlib import asynccontextmanager
@@ -32,7 +32,7 @@ async def lifespan(_: FastAPI):
     db.close()
 
 
-app = FastAPI(title="Dr. Dukaan", description="Nothing is ever sent to customers.",
+app = FastAPI(title="Ustad Ji", description="Nothing is ever sent to customers.",
               version="3.0.0", lifespan=lifespan)
 
 

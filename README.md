@@ -1,10 +1,10 @@
-# Dr. Dukaan
+# Ustad Ji (استاد جی)
 
 **Attach it to any business. It finds the biggest leak in the sales, tests a fix, learns from the result and moves to the next leak.**
 
 GDG Peshawar BuildSprint 2026, Category 2: Merchant Growth. By Amina Abru.
 
-"Dukaan" means shop in Urdu: this is the doctor for a sick shop. (The repository keeps its first working name, Izafa.) The sample businesses use mock data. Nothing is ever sent to a customer.
+In Pakistan, "Ustad Ji" is the expert you call when something is broken. This one fixes sales. (The repository keeps its first working name, Izafa.) The sample businesses use mock data. Nothing is ever sent to a customer.
 
 ## What it does
 
@@ -36,6 +36,24 @@ The first offer ends differently in the other four businesses:
 | Salon | Tuesdays sell Rs 18,000, a typical day Rs 45,000 | People only moved their visit to Tuesday. The offer is stopped, and a gift is tried next |
 | Clothing shop | A 40% sale raised sales 12% but cut profit 60% | 20% off earns more, so it is kept |
 | Tea house | None worth fixing. Rain explains 93.7% of the drop | "Keep your money" |
+
+### One campaign for several shops
+
+The brief's own example: a restaurant, a salon and a clothing shop share Rs 50,000. Then the salon refuses anything above 15% and the budget is cut to Rs 40,000.
+
+1. **Examines each shop:** its leak, its three customer groups, and how much lost profit each target customer stands for.
+2. **Compares two full plans:** the same money for every shop, or following the return after a fair test for each. The weaker one is ruled out, with both calculations shown.
+3. **Checks every shop's own limits.** The clothing shop's 25% idea breaks its margin rule, so it is lowered to 20%.
+4. **Waits for every shop.** Each approves only its own part. Nothing starts until all have.
+5. **Changes only what it must.** After "The salon says nothing above 15%. Budget is now 40,000.", the clothing shop's part stays exactly the same, so its approval still counts.
+6. **Judges the result.** In the simulated two weeks the shops really earn Rs 7,705 more together. The salon's offer fails, and the agent says so and stops it.
+
+| Shared budget | Follow the return reaches | Equal split reaches |
+|---|---|---|
+| Rs 50,000 | Rs 109,584 of lost profit | Rs 78,934 |
+| Rs 40,000, salon at 15% | Rs 88,752 | Rs 68,438 |
+
+"Reaches" means lost profit that an offer is put in front of. It is not a forecast. The page ends with the five points of the Merchant Growth brief, each ticked only when it has really happened, with its evidence.
 
 ## Run it
 

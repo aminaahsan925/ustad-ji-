@@ -23,7 +23,7 @@ def storage(tmp_path, monkeypatch):
     if POSTGRES:
         with db.tx() as connection:
             connection.run("DROP TABLE IF EXISTS businesses, limits, sales, days, journeys, lessons, runs, steps, plans, events, trial, "
-                           "outcomes CASCADE")
+                           "outcomes, bazaars CASCADE")
     prepare()
     yield
     db.close()

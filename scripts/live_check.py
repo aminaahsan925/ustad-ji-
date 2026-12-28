@@ -72,7 +72,29 @@ def journey():
     return state["engine"]
 
 
-checks = [("Bakery: the whole journey through three leaks", journey)] + [("Restaurant: rain cleared, offer refused, repaired, tried and narrowed",
+def bazaar():
+    state = call("/bazaars", {"shops": ["restaurant", "salon", "clothing"], "budget": 50_000})
+    path = f"/bazaars/{state['bazaar_id']}"
+
+    def work(state):
+        while state["status"] in ("EXAMINING", "PLANNING"):
+            state = call(path + "/step", {})
+        return state
+
+    state = work(state)
+    expect(last(state, "plan")["max_cost"] <= 50_000, "over the shared budget")
+    state = work(call(path + "/change", {"text": "The salon says nothing above 15%. Budget is now 40,000."}))
+    plan = last(state, "plan")
+    expect(plan["max_cost"] <= 40_000, "over the smaller budget")
+    expect(next(p for p in plan["parts"] if p["shop"] == "salon")["discount_pct"] <= 15, "the salon was ignored")
+    for part in plan["parts"]:
+        state = call(path + "/approve", {"shop": part["shop"], "fingerprint": part["fingerprint"]})
+    state = call(path + "/next", {})
+    expect(all(c["done"] for c in state["checklist"]), "a point of the brief is missing")
+    return state["engine"]
+
+
+checks = [("The brief: three shops share Rs 50,000, the salon refuses, the budget is cut", bazaar)] * 3 + [("Bakery: the whole journey through three leaks", journey)] + [("Restaurant: rain cleared, offer refused, repaired, tried and narrowed",
            story("restaurant", "lost_customers", "15% se zyada nahi, budget 40 hazar", "NARROW"))] * 5 + [
     ("Salon: the agent stops its own failed offer", story("salon", "quiet_day", None, "STOP")),
     ("Clothing shop: a smaller discount earns more", story("clothing", "discounts", None, "KEEP")),
