@@ -81,13 +81,14 @@ const shortDay = (day) => new Date(day + "T00:00").toLocaleDateString("en-GB", {
 // Ustad Ji's voice: short recorded lines in Hindi and Urdu, with the same words as a caption. Nothing plays until the visitor turns sound on.
 
 const LINES = {
-  hello: "Fikar na karo bachon, main dekhta hoon.", network: "Arey wah, itna bara karobar! Ek ek branch dekhta hoon.",
-  branch: "Mil gaya! Sab se zyada paisa yahan se beh raha hai.", look: "Zara thehro, pehle hisaab dekhta hoon.",
-  lost: "Yeh dekho, purane gahak wapas nahi aaye.", deal: "Yeh discount to khud paisa kha raha hai.",
-  quiet: "Yeh ek din bilkul sunsaan hai.", rain: "Barish ka qasoor hai. Apna paisa bacha kar rakho.",
-  ask: "Ilaaj tayyar hai. Aap haan kahein, tab hi chalega.", yes: "Manzoor! Chalo, kaam shuru karte hain.",
-  won: "Shabash! Dekha? Gahak wapas aa gaye.", stop: "Sach bolunga. Yeh tareeqa nahi chala, isay band karta hoon.",
-  poke1: "Ji janab?", poke2: "Pehle masla, phir ilaaj.", poke3: "Hisaab jhoot nahi bolta.",
+  hello: "Arey arey arey! Fikar na karo bachon! Main dekhta hoon.", network: "Arey baap re! Itni saari branchein? Chalo, chai mangwao. Ek ek ko dekhta hoon.",
+  branch: "Pakar liya! Paison ka chor yahan chhupa baitha tha.", look: "Thehro thehro! Pehle moonchon ko taao dene do. Phir hisaab dekhta hoon.",
+  lost: "Haaye haaye! Purane gahak to aise ghayab hue, jaise shaadi mein khana!", deal: "Yeh discount hai, ya khairaat? Saara paisa to yahi kha raha hai!",
+  quiet: "Is din to dukaan mein makkhi bhi nahi aati!", rain: "Qasoor baadalon ka hai janab! Paise jeb mein rakho, aur chhatri le lo!",
+  ask: "Nuskha tayyar hai! Bas aap haan bolo, warna main hilunga bhi nahi.", yes: "Yeh hui na baat! Chalo, shuru karte hain!",
+  won: "Wah wah wah! Dekha Ustad ka kamaal? Gahak wapas!", stop: "Arey yaar! Yeh nuskha to phuss ho gaya. Sach bolta hoon, band karo isay.",
+  poke1: "Arey bhai! Gudgudi hoti hai!", poke2: "O bhai sahab! Moonchon ko haath nahi lagana!", poke3: "Hisaab jhoot nahi bolta. Calculator mera yaar hai!",
+  poke4: "Pehle doodh patti pilao, phir batata hoon!",
 };
 const clips = {};
 let soundOn = false, ear = null, speaking = null;
@@ -133,7 +134,7 @@ window.effect = (kind, force = 1) => { // made here, so nothing has to be downlo
   if (kind === "coin") [1960, 2640, 3520].forEach((f, i) => { const o = ear.createOscillator(); o.type = "triangle"; o.frequency.value = f * (0.97 + Math.random() * 0.06); hit(o, 0.05 / (i + 1), 0.35 + i * 0.1); });
   if (kind === "boom") { const n = noise(), band = Object.assign(ear.createBiquadFilter(), { type: "bandpass" }); band.frequency.value = 420; const g = ear.createGain(); g.gain.setValueAtTime(0.3, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9); n.connect(band).connect(g).connect(out); n.start(t); n.stop(t + 0.9); }
 };
-$("sound").onclick = () => { setSound(!soundOn); if (soundOn) window.speak("poke1"); };
+$("sound").onclick = () => { setSound(!soundOn); if (soundOn) window.speak("poke4"); };
 
 // The war room: the agent's own findings, in a few words
 

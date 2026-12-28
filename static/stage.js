@@ -987,7 +987,7 @@ function start() {
     poke = null;
     if (window.flight.into > 0.4) return;
     const near = (p, reach) => p && Math.hypot(p[0] - x, p[1] - y) < reach, size = Math.min(w * 0.3, h) * 0.13;
-    if (near(onScreen(him.x, 1.1, him.z, w, h), size * 1.5)) { him.joy = 1; window.speak(["poke1", "poke2", "poke3"][him.poked = ((him.poked ?? -1) + 1) % 3]); return; }
+    if (near(onScreen(him.x, 1.1, him.z, w, h), size * 1.5)) { him.joy = 1; window.speak(["poke1", "poke2", "poke3", "poke4"][him.poked = ((him.poked ?? -1) + 1) % 4]); return; }
     for (const l of letters) if (l.landed && !l.hop && near(onScreen(l.g.position.x, 0.75, l.base, w, h), size)) { l.rise = 5.4; window.effect("coin"); knock(l.g.position.x, 0.5, l.base + 0.4, 12, 1.1); shake = 0.4; return; }
   }
 
