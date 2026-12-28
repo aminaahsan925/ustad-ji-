@@ -28,6 +28,7 @@ class Settings:
     gemini_timeout_ms: int = _int("GEMINI_TIMEOUT_MS", 20_000)
     gemini_runs_per_day: int = _int("GEMINI_RUNS_PER_DAY", 200)
     gemini_office_steps_per_day: int = _int("GEMINI_OFFICE_STEPS_PER_DAY", 600)  # all visitors together
+    questions_per_visitor_day: int = _int("QUESTIONS_PER_VISITOR_DAY", 150)
     runs_per_visitor_hour: int = _int("RUNS_PER_VISITOR_HOUR", 60)
     max_refusals: int = 5
     lease_seconds: int = 120  # longer than the slowest single piece of agent work

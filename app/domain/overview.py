@@ -3,6 +3,7 @@
 from collections import defaultdict
 from datetime import date, timedelta
 from fractions import Fraction
+from functools import cached_property
 from statistics import median
 
 
@@ -74,7 +75,11 @@ class Book:
         return self._per_4_weeks(self.profit(self.after), False)
 
     def customers(self) -> dict[str, dict]:
-        """One record per customer."""
+        """One record per customer, counted once and then shared. Callers must not change it."""
+        return self._customers
+
+    @cached_property
+    def _customers(self) -> dict[str, dict]:
         out: dict[str, dict] = {}
         for s in self.sales:
             c = out.setdefault(s["customer_id"], {

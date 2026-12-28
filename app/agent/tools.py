@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 from functools import cached_property
 from typing import Callable
 
-from app.data import repository as repo
+from app.data import books
 from app.domain import economics, guardian, leaks, playbook, segments, trial
 from app.domain.overview import Book
 
@@ -33,7 +33,7 @@ class Context:
 
     @cached_property
     def book(self) -> Book:
-        return Book(repo.sales(self.business_id), repo.weather(self.business_id), self.limits)
+        return books.get(self.business_id, self.limits)
 
     @cached_property
     def leaks(self) -> dict[str, dict]:

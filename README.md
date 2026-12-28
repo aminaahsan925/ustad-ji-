@@ -51,6 +51,27 @@ The step endpoint keeps nothing between calls: the page sends the steps already 
 
 On the page each branch is a lit tower on a model table. Height is sales, red is leaking, blue is rain.
 
+### Ask Ustad Ji anything
+
+`POST /api/advice` answers questions about one business or a whole company, in English or Roman Urdu: "Agar 30% discount doon to?", "Karachi ki sab se achi branch?", "Which day is weakest?"
+
+- **11 read-only tools.** Gemini chooses up to three for one question and joins the results. Without Gemini, simple rules choose.
+- **A real what-if.** An owner's idea goes through the same Margin Guardian as the agent's own offers. If it breaks a rule, he gets the closest offer that fits.
+- **No guessing.** Questions about competitors or the future get an honest "I can't". Gemini's wording is thrown away if it contains a number of its own.
+- **Evidence.** Each answer lists the tools, their inputs and their results.
+
+### Evidence that cannot be changed quietly
+
+`GET /api/runs/{id}/evidence` downloads every step, reason, number, check and approval of a run. Each entry is sealed with a SHA-256 fingerprint of itself and the seal before it, so any later change can be seen.
+
+### Built to carry load
+
+- The whole test suite passes on SQLite and on PostgreSQL 16.
+- 200 owners at once, sent at random to two servers that share PostgreSQL, all finished the whole story: 0 failures in 38.5 seconds on a 2-core machine (`scripts/load_test.py`).
+- Sales files are kept in memory and read again only when the sales or limits change.
+- Every reply has a request number. Unexpected errors show only that number, never private details.
+- Limits per visitor and per day protect the Gemini budget.
+
 ### Turning Gemini on
 
 - **Cloud Run:** set `GOOGLE_CLOUD_PROJECT`. The service account is used, so there is no key.

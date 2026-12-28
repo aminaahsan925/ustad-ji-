@@ -20,12 +20,11 @@ from app.agent.planners import PlannerError
 from app.agent.runner import Conflict, NotUnderstood, TooMany
 from app.agent.tools import LEAK_NAMES
 from app.config import settings
-from app.data import repository as repo
+from app.data import books, repository as repo
 from app.data.db import tx
 from app.domain import guardian, shared, trial
 from app.domain.economics import Plan
 from app.domain.leaks import find_leaks
-from app.domain.overview import Book
 
 log = logging.getLogger("izafa.bazaar")
 WORKING = ("EXAMINING", "PLANNING")
@@ -171,7 +170,7 @@ class Bazaar:
 
     def _examine_shop(self, state: dict, shop: str) -> dict:
         x = state["shops"][shop]
-        x["exam"] = shared.examine(Book(repo.sales(shop), repo.weather(shop), x["limits"]))
+        x["exam"] = shared.examine(books.get(shop, x["limits"]))
         x["deal"] = shared.deal(x["exam"], x["limits"]) if x["exam"]["leak"] else None
         if all(y["exam"] for y in state["shops"].values()):
             state["status"] = "PLANNING"
@@ -327,7 +326,7 @@ class Bazaar:
         rows = []
         for shop, review in state["checked"].items():
             x, plan = state["shops"][shop], review["plan"]
-            book = Book(repo.sales(shop), repo.weather(shop), x["limits"])
+            book = books.get(shop, x["limits"])
             leak = next(y for y in find_leaks(book) if y["id"] == x["exam"]["leak"])
             people = shared.pick_people(shop, leak, book.customers(), {"invited": plan["customers"], "held_back": plan["held_back"]})
             measured = trial.measure(campaign.simulate(f"shared-{shop}", plan, people, x["exam"]["typical_bill"],
@@ -350,7 +349,7 @@ class Bazaar:
 
 
 def _change(shop: str) -> float:
-    book = Book(repo.sales(shop), repo.weather(shop), repo.limits(shop))
+    book = books.get(shop, repo.limits(shop))
     return round(100 * (book.sales_after - book.sales_before) / book.sales_before, 1)
 
 

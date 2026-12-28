@@ -41,6 +41,12 @@ class Ask(Body):
     question: str = Field(min_length=2, max_length=200, examples=["What does my competitor charge?"])
 
 
+class Advice(Body):
+    scope: Literal["business", "company"]
+    id: str = Field(min_length=1, max_length=40, examples=["restaurant"])
+    question: str = Field(min_length=2, max_length=300, examples=["Agar 30% discount doon to?"])
+
+
 class Redeem(Body):
     code: str = Field(min_length=1, max_length=20)
     bill: int = Field(ge=1, le=10_000_000, examples=[1500])

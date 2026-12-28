@@ -7,18 +7,18 @@ import uuid
 import anyio
 from anyio import to_thread
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import PlainTextResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 
 from app import schemas
-from app.agent import campaign, head_office, store
+from app.agent import advisor, campaign, head_office, report, store
 from app.agent.bazaar import Bazaar, checklist, load as load_bazaar
 from app.agent.questions import answer
 from app.agent.runner import WORKING, Runner, TooMany
 from app.config import settings
-from app.data import chains, importer, repository as repo
+from app.data import books, chains, importer, repository as repo
 from app.data.db import is_postgres, tx
 from app.domain import network
-from app.domain.overview import Book, week_of
+from app.domain.overview import week_of
 from app.domain.segments import frozen
 
 router = APIRouter(prefix="/api")
@@ -51,7 +51,7 @@ def health() -> dict:
 
 def _overview(b: dict) -> dict:
     """What the owner can see before the agent starts. It never hints at the leak."""
-    book = Book(repo.sales(b["business_id"]), repo.weather(b["business_id"]), repo.limits(b["business_id"]))
+    book = books.get(b["business_id"], repo.limits(b["business_id"]))
     weeks = {w: 0 for w in book.weeks}
     for s in book.sales:
         weeks[week_of(s["date"])] += s["amount"]
@@ -86,7 +86,7 @@ def lost_customers(business_id: str) -> list[dict]:
     chains.ensure(business_id)
     if repo.get_business(business_id) is None:
         raise HTTPException(404, "Business not found. Uploads are deleted after 7 days.")
-    book = Book(repo.sales(business_id), repo.weather(business_id), repo.limits(business_id))
+    book = books.get(business_id, repo.limits(business_id))
     return frozen(book, book.customers())
 
 
@@ -284,6 +284,25 @@ def ask(run_id: str, body: schemas.Ask) -> dict:
         plans = store.plans(db, run_id)
     current = next((p["summary"] for p in reversed(plans) if p["state"] in ("proposed", "approved")), None)
     return answer(body.question, results, current)
+
+
+@router.post("/advice")
+def advice(body: schemas.Advice, request: Request) -> dict:
+    """Any question about a business or a company, in English or Roman Urdu, with the evidence behind the answer."""
+    if body.scope == "company":
+        _company(body.id)
+    else:
+        chains.ensure(body.id)
+        if repo.get_business(body.id) is None:
+            raise HTTPException(404, "Business not found. Uploads are deleted after 7 days.")
+    return advisor.advise(body.scope, body.id, body.question, runner.for_question(_visitor(request)))
+
+
+@router.get("/runs/{run_id}/evidence")
+def evidence(run_id: str) -> JSONResponse:
+    """Everything the agent did and why. Each entry seals the one before it, so later changes can be seen."""
+    _run_or_404(run_id)
+    return JSONResponse(report.build(run_id), headers={"Content-Disposition": 'attachment; filename="ustad_ji_evidence.json"'})
 
 
 # The live offer

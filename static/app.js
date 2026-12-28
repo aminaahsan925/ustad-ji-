@@ -251,7 +251,7 @@ function reset() {
   runId = null; lastSeq = 0; queue = []; playing = false; planner = "";
   $("story").replaceChildren();
   $("ask").hidden = $("working").hidden = true;
-  $("reply").textContent = "";
+  $("reply").replaceChildren();
   showError("");
   document.querySelectorAll("#suspects button").forEach((b) => { b.disabled = false; b.setAttribute("aria-pressed", "false"); });
 }
@@ -478,7 +478,7 @@ const SHOW = {
     go.onclick = () => keepGoing(go);
     add(el("section", { className: "card notes" }, text("h2", "What I learned"), text("p", d.text), next ? text("p", next) : null,
       d.simulated ? text("p", "The weeks were simulated. Upload your own business to judge offers on real sales.", "by") : null,
-      el("div", { className: "actions" }, go)));
+      el("div", { className: "actions" }, go), el("p", { className: "by" }, el("a", { href: `/api/runs/${runId}/evidence`, download: "ustad_ji_evidence.json", textContent: "Download the full evidence" }), " Every step, reason and number, sealed so that any later change can be seen.")));
   },
   stopped(d) {
     clearControls();
@@ -493,7 +493,7 @@ const SHOW = {
   fallback(d) { add(text("p", d.text, "error")); },
 };
 const show = (type, data) => type === "finished" ? finished() : SHOW[type]?.(data);
-const finished = () => { $("working").hidden = true; $("ask").hidden = false; setScene({ scan: false }); };
+const finished = () => { $("working").hidden = true; openAsk(["Agar 30% discount doon to?", "Mere best gahak kaun hain?", "Which day is weakest?"]); setScene({ scan: false }); };
 const clearControls = () => document.querySelectorAll(".decide, .live").forEach((n) => n.remove());
 
 // A company with many branches. The page sends the steps already done and the server does the next one, so a refresh loses nothing.
@@ -602,6 +602,7 @@ function officeVerdict(v) {
     window.speak("branch");
   }
   add(card);
+  openAsk(["Karachi ki sab se achi branch?", "Which branch is falling the most?", "Kaunsa shehr sab se acha hai?"]);
   card.scrollIntoView({ block: "nearest", behavior: PACE ? "smooth" : "auto" });
 }
 
@@ -942,12 +943,23 @@ function till(codes) {
 
 $("ask").onsubmit = async (event) => {
   event.preventDefault();
+  const question = $("question").value, office = !runId && company, send = event.target.querySelector(".row button");
+  send.disabled = true;
+  $("reply").replaceChildren(text("p", "Checking the numbers ...", "muted"));
   try {
-    $("reply").textContent = (await api(`/runs/${runId}/ask`, { question: $("question").value })).answer;
+    // First what this run has already found out, then the whole sales file
+    let r = runId ? await api(`/runs/${runId}/ask`, { question }) : null;
+    if (!r || (!r.answered && r.topic === "unknown")) r = await api("/advice", office ? { scope: "company", id: company.company_id, question } : { scope: "business", id: current.business_id, question });
+    $("reply").replaceChildren(text("p", r.answer, "answer"), r.evidence?.length ? text("p", `Checked: ${r.evidence.map((e) => e.title.toLowerCase()).join(", ")}. ${r.steps_chosen_by === "Gemini" ? "Gemini chose the checks." : ""} Numbers calculated by code.`, "by") : "");
   } catch (error) {
-    $("reply").textContent = error.message;
+    $("reply").replaceChildren(text("p", error.message, "answer"));
   }
+  send.disabled = false;
 };
+function openAsk(ideas) {
+  $("ask").hidden = false;
+  $("ideas").replaceChildren(...ideas.map((q) => el("button", { type: "button", textContent: q, onclick: () => { $("question").value = q; $("ask").requestSubmit(); } })));
+}
 $("suspects").onclick = (e) => { if (e.target.dataset.suspect) begin(e.target.dataset.suspect); };
 
 // Your own business

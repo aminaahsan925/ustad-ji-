@@ -104,7 +104,16 @@ def head_office():
     return "gemini" if answer["verdict"]["written_by"] == "Gemini" else "rules"
 
 
-checks = [("Head office: 24 branches checked, the worst one found", head_office), ("The brief: three shops share Rs 50,000, the salon refuses, the budget is cut", bazaar)] * 3 + [("Bakery: the whole journey through three leaks", journey)] + [("Restaurant: rain cleared, offer refused, repaired, tried and narrowed",
+def questions():
+    ask = lambda scope, id_, question: call("/advice", {"scope": scope, "id": id_, "question": question})  # noqa: E731
+    reply = ask("business", "restaurant", "Agar 30% discount doon to?")
+    expect(reply["evidence"][0]["tool"] == "try_offer" and not reply["evidence"][0]["result"]["review"]["passed"], "30% should break the rules")
+    expect(ask("company", "lazzat", "Which branch needs help first?")["answered"], "the company question failed")
+    expect(not ask("business", "restaurant", "What does my competitor charge?")["answered"], "it guessed about a competitor")
+    return "gemini" if reply["steps_chosen_by"] == "Gemini" else "rules"
+
+
+checks = [("Questions in the owner's own words, and an honest I can't", questions), ("Head office: 24 branches checked, the worst one found", head_office), ("The brief: three shops share Rs 50,000, the salon refuses, the budget is cut", bazaar)] * 3 + [("Bakery: the whole journey through three leaks", journey)] + [("Restaurant: rain cleared, offer refused, repaired, tried and narrowed",
            story("restaurant", "lost_customers", "15% se zyada nahi, budget 40 hazar", "NARROW"))] * 5 + [
     ("Salon: the agent stops its own failed offer", story("salon", "quiet_day", None, "STOP")),
     ("Clothing shop: a smaller discount earns more", story("clothing", "discounts", None, "KEEP")),

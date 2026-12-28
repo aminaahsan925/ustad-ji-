@@ -62,11 +62,21 @@ class Runner:
         """Gemini for one step at a head office, or None if it is off or today's limit is used up."""
         if not self.gemini_on:
             return None
+        return self._connect() if self._count() <= settings.gemini_office_steps_per_day else None
+
+    def for_question(self, visitor: str) -> GeminiPlanner | None:
+        """The same for one question. Each visitor has a daily limit, with or without Gemini."""
+        if self._count(visitor) > settings.questions_per_visitor_day:
+            raise TooMany("You have asked a lot today. Please come back tomorrow.")
+        return self.for_head_office()
+
+    @staticmethod
+    def _count(who: str = "") -> int:
         today = time.strftime("%Y-%m-%d", time.gmtime())
         with tx() as db:
-            db.run("INSERT INTO office_steps VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET used = office_steps.used + 1", today)
-            used = db.one("SELECT used FROM office_steps WHERE day = ?", today)["used"]
-        return self._connect() if used <= settings.gemini_office_steps_per_day else None
+            db.run("DELETE FROM office_steps WHERE day < ?", today)
+            db.run("INSERT INTO office_steps VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET used = office_steps.used + 1", today + who)
+            return db.one("SELECT used FROM office_steps WHERE day = ?", today + who)["used"]
 
     def start(self, business_id: str, suspect: str, visitor: str) -> str:
         limits, business = repo.limits(business_id), repo.get_business(business_id)
