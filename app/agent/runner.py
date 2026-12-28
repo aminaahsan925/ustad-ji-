@@ -51,11 +51,22 @@ class Runner:
         return self._gemini is not None or settings.gemini_ready
 
     def _planner(self, run: dict):
-        if run["engine"] != "gemini":
-            return self.rules
+        return self.rules if run["engine"] != "gemini" else self._connect()
+
+    def _connect(self) -> GeminiPlanner:
         if self._gemini is None:
             self._gemini = GeminiPlanner()
         return self._gemini
+
+    def for_head_office(self) -> GeminiPlanner | None:
+        """Gemini for one step at a head office, or None if it is off or today's limit is used up."""
+        if not self.gemini_on:
+            return None
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        with tx() as db:
+            db.run("INSERT INTO office_steps VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET used = office_steps.used + 1", today)
+            used = db.one("SELECT used FROM office_steps WHERE day = ?", today)["used"]
+        return self._connect() if used <= settings.gemini_office_steps_per_day else None
 
     def start(self, business_id: str, suspect: str, visitor: str) -> str:
         limits, business = repo.limits(business_id), repo.get_business(business_id)

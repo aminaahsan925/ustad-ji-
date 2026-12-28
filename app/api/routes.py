@@ -10,13 +10,14 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from app import schemas
-from app.agent import campaign, store
+from app.agent import campaign, head_office, store
 from app.agent.bazaar import Bazaar, checklist, load as load_bazaar
 from app.agent.questions import answer
 from app.agent.runner import WORKING, Runner, TooMany
 from app.config import settings
-from app.data import importer, repository as repo
+from app.data import chains, importer, repository as repo
 from app.data.db import is_postgres, tx
+from app.domain import network
 from app.domain.overview import Book, week_of
 from app.domain.segments import frozen
 
@@ -56,6 +57,7 @@ def _overview(b: dict) -> dict:
         weeks[week_of(s["date"])] += s["amount"]
     return {
         "business_id": b["business_id"], "title": b["title"], "is_sample": bool(b["is_sample"]),
+        "company": (chains.find(b["business_id"]) or [None])[0],
         "sales_before": book.sales_before, "sales_now": book.sales_after,
         "change_pct": round(100 * (book.sales_after - book.sales_before) / book.sales_before, 1),
         "weeks": [{"start": str(w), "sales": total} for w, total in weeks.items()], "limits": book.limits,
@@ -71,6 +73,7 @@ def businesses() -> list[dict]:
 
 @router.get("/businesses/{business_id}")
 def get_business(business_id: str) -> dict:
+    chains.ensure(business_id)
     found = repo.get_business(business_id)
     if found is None:
         raise HTTPException(404, "Business not found. Uploads are deleted after 7 days.")
@@ -80,6 +83,7 @@ def get_business(business_id: str) -> dict:
 @router.get("/businesses/{business_id}/lost")
 def lost_customers(business_id: str) -> list[dict]:
     """The people behind the lost-customer leak. The page asks for them once the agent has found the leak."""
+    chains.ensure(business_id)
     if repo.get_business(business_id) is None:
         raise HTTPException(404, "Business not found. Uploads are deleted after 7 days.")
     book = Book(repo.sales(business_id), repo.weather(business_id), repo.limits(business_id))
@@ -127,10 +131,52 @@ def example_file() -> PlainTextResponse:
                              headers={"Content-Disposition": 'attachment; filename="example_sales.csv"'})
 
 
+# Companies with many branches
+
+def _company(chain_id: str) -> dict:
+    if chain_id not in chains.CHAINS:
+        raise HTTPException(404, "Company not found")
+    title, kind = chains.CHAINS[chain_id][:2]
+    total = network.totals(chains.facts()[chain_id])
+    weeks = [sum(b["weeks"][w] for b in chains.facts()[chain_id]) for w in range(8)]
+    return {"company_id": chain_id, "title": title, "kind": kind, "weeks": weeks} | total
+
+
+@router.get("/companies")
+def companies() -> list[dict]:
+    """Invented national companies, to try the agent on."""
+    return [_company(c) for c in chains.CHAINS]
+
+
+@router.get("/companies/{chain_id}")
+def company(chain_id: str) -> dict:
+    """Every branch on the map. It shows sales only and never hints at a leak."""
+    out = _company(chain_id)
+    return out | {"map": [{"branch_id": b["branch_id"], "city": b["city"], "area": b["area"],
+                           "at": chains.CITIES[b["city"]], "sales": b["sales_after"], "change_pct": network.change_pct(b)}
+                          for b in chains.facts()[chain_id]]}
+
+
+@router.post("/companies/{chain_id}/step")
+def office_step(chain_id: str, body: schemas.OfficeStep) -> dict:
+    """One more step of the agent at head office, given the steps already done, or its verdict."""
+    _company(chain_id)
+    return head_office.next_step(chain_id, body.done, runner.for_head_office())
+
+
+@router.get("/companies/{chain_id}/after/{branch_id}")
+def try_next(chain_id: str, branch_id: str) -> dict:
+    """Branches with the same leak, where a working offer can be tested next. It is never copied without a test."""
+    if (chains.find(branch_id) or [None])[0] != chain_id:
+        raise HTTPException(404, "Branch not found")
+    return network.try_next(chains.facts()[chain_id], branch_id)
+
+
 # Runs
 
 @router.post("/runs", status_code=201)
 def start_run(body: schemas.StartRun, request: Request) -> dict:
+    chains.ensure(body.business_id)
     if repo.get_business(body.business_id) is None:
         raise HTTPException(404, "Business not found")
     return get_run(runner.start(body.business_id, body.suspect, _visitor(request)))

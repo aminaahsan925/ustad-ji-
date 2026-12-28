@@ -7,7 +7,9 @@ const flakes = Array.from({ length: 150 }, () => [Math.random(), Math.random(), 
 const warmth = Array(8).fill(0);
 const FALL = [-0.2, -0.27, -0.36, -0.5, -1.5], word = [..."SALES"].map(() => ({ angle: 0, speed: 0, dust: 9, landed: false }));
 const man = { at: null, step: 0, dir: 1 };
-let age = 0, kick = 0, shop = null;
+let age = 0, kick = 0, shop = null, saying = null;
+document.addEventListener("say", ({ detail }) => { saying = { words: detail.words, until: performance.now() + detail.seconds * 1000 }; draw(); });
+let greeted = false;
 let where = 0, time = 0, last = 0, pending = false, w = 0, h = 0, open = 0, wet = 0;
 const clamp = (x) => Math.min(1, Math.max(0, x));
 
@@ -59,6 +61,31 @@ function ustad(x, y, u, t, walk, dir, up) {
   c.globalCompositeOperation = "lighter"; glow(...spot, u * 1.5, "#ffa64d", 0.2 + Math.sin(t * 9) * 0.04); c.globalCompositeOperation = "source-over";
 }
 
+// A company with many branches, as lit towers on a dark table
+let grown = 0, grownFor = null;
+function model(s, t, dt, wide, calm, hidden, strip) {
+  if (grownFor !== s.map.id) { grownFor = s.map.id; grown = 0; }
+  grown = calm ? 1 : Math.min(1, grown + dt * 0.5);
+  c.fillStyle = "#070b0f"; c.fillRect(0, -10, w, h + 20);
+  const wideness = wide ? w * 0.54 : w, size = Math.min(wideness / 13, (wide ? h : strip) / 13), mid = wideness / 2 + (wide ? w * 0.02 : 0), base = hidden + (wide ? h : strip) * 0.58;
+  const at = ([lon, lat]) => [mid + (lon - 71) * 1.42 * size, base + (29.6 - lat) * 1.05 * size], seen = {}, top = Math.max(...s.map.branches.map((b) => b.sales));
+  glow(mid, base, size * 8, "#3a2a14", 0.7);
+  const list = s.map.branches.map((b) => { const k = (seen[b.city] = (seen[b.city] ?? -1) + 1), [cx, cy] = at(b.at), a = k * 2.4 + 0.6, out = k ? 0.42 + k * 0.05 : 0; return { ...b, first: !k, x: cx + Math.cos(a) * out * size, y: cy + Math.sin(a) * out * size * 0.7, cx, cy }; }).sort((a, b) => a.y - b.y);
+  for (const b of list) {
+    const state = b.branch_id === s.map.pick?.id ? "pick" : s.map.marks[b.branch_id], bad = state === "leak" || state === "down" || state === "pick", high = size * (0.4 + (b.sales / top) ** 1.6 * 1.7) * grown, tint = bad ? "#e0502a" : state === "rain" ? "#6fa8d8" : "#e2bf7d";
+    glow(b.x, b.y - high / 2, size * (state === "pick" ? 1.6 : 0.8), tint, state === "pick" ? 0.7 + 0.2 * Math.sin(t * 4) : 0.35);
+    box(b.x - size * 0.15, b.y - high, size * 0.3, high, "#12181c");
+    for (let q = 0; q < high / (size * 0.13) - 1; q++) for (const side of [-0.08, 0.03]) if ((q * 7 + b.x * 3) % 5 > 1) box(b.x + side * size, b.y - high + size * (0.06 + q * 0.13), size * 0.05, size * 0.07, tint);
+  }
+  c.font = '500 12px Figtree, "Segoe UI", sans-serif'; c.textAlign = "center"; c.fillStyle = "#e9e2d2";
+  for (const b of list) if (b.first && (wide || ["Karachi", "Lahore", "Islamabad", "Peshawar", "Quetta", "Multan"].includes(b.city))) c.fillText(b.city, b.cx, b.cy + size * 0.75);
+  c.textAlign = "left";
+  const pick = list.find((b) => b.branch_id === s.map.pick?.id);
+  if (pick) note(s.map.pick.lines, pick.x, pick.y - size * 2.3, "#ffb59a");
+  ustad(mid - size * 5, base + size * (wide ? 2.6 : 3.4), size * (wide ? 1.25 : 1.1), t, 0, 1, 1);
+  if (saying && performance.now() < saying.until && !calm) note([saying.words], mid - size * 3, base, "#ffe2b4");
+}
+
 function frame(dt) {
   const s = window.scene, calm = window.calm, t = time, wide = innerWidth >= 960;
   if (!s?.name) return;
@@ -68,7 +95,7 @@ function frame(dt) {
   if (shop !== s.name) { shop = s.name; age = 0; word.forEach((l) => Object.assign(l, { angle: 0, speed: 0, dust: 9, landed: false })); }
   if (document.body.classList.contains("ready")) age += dt;
   kick *= Math.exp(-7 * dt);
-  where = move(where, live ? AT[s.view] : into * 0.12 + out * 1.88, 2);
+  where = move(where, live && s.view in AT ? AT[s.view] : into * 0.12 + out * 1.88, 2);
   wet = move(wet, s.rain ? 1 : 0, 2);
   open = move(open, s.gate === "open" ? 1 : 0, 1.5);
 
@@ -199,6 +226,8 @@ function frame(dt) {
     c.beginPath(); c.ellipse(cx, cy, 6 * Math.abs(Math.cos(t * 3 + d * 6)) + 1, 6, 0, 0, 7); c.fillStyle = "#ffc04d"; c.fill();
   });
 
+  if (s.view === "map" && s.map && into > 0.5) return model(s, t, dt, wide, calm, hidden, strip);
+
   // Ustad Ji walks along with the story
   if (calm || age > 4.6 || live) {
     const goal = where + (live ? (s.view === "gate" && wide ? 0.27 : wide ? -0.2 : -0.27) : where < 1 ? (wide ? 0.43 : 0.2) : wide ? -0.2 : -0.27), y = floor + unit * 0.85;
@@ -207,7 +236,8 @@ function frame(dt) {
     man.at += go; man.step += walk * dt * 9;
     if (walk) man.dir = Math.sign(gap); else man.dir = live ? 1 : -1;
     ustad(x(man.at), y, unit * (wide ? 1.6 : 1.35), t, walk, man.dir, live ? 1 : 0.4);
-    if (!live && !walk && age > 6 && age < 12 && s.normal) note(["Fikar na karo. Main dekhta hoon."], x(man.at), y - unit * (wide ? 3.6 : 3), "#ffe2b4");
+    if (!live && !walk && !greeted && !calm && age > 6 && s.normal) { greeted = true; window.speak("hello"); }
+    if (saying && performance.now() < saying.until && !calm) note([saying.words], x(man.at), y - unit * (wide ? 3.6 : 3), "#ffe2b4");
   }
 
   // Snow or rain, and the agent's scan

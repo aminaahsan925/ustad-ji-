@@ -9,20 +9,23 @@
 //   tag, days      the other two leaks: null, or { label, amount, state }
 //   gate, flow     closed, waiting or open; coins stream back to the shop once the owner approved
 //   burst          goes up when an offer is kept
+//   map            a company with many branches, on a model table in the sky: { id, branches, marks, sweep, pick }
 // Until the agent starts, scrolling flies the camera down the lane (window.flight, moved by GSAP).
 import * as THREE from "./vendor/three.module.min.js";
 import { MOUSTACHE } from "./ustad.js";
 
 const host = document.getElementById("stage"), narrow = innerWidth < 960;
 const WARM = 0xffa64d, LAMP = 0xffc98a, ICE = 0xa9dcf0;
+const TABLE = 70; // how high above the street the model table floats
 const VIEWS = { // camera position and the point it looks at
   hero: narrow ? [[0.6, 2.3, 18], [0, 2.5, 0]] : [[-2.2, 1.55, 13.6], [-2.5, 2.35, 0]], inside: [[0.3, 1.7, 2.6], [-0.3, 1.3, -6]],
   shop: narrow ? [[0.6, 2.3, 16.5], [0, 2.1, 0]] : [[-1.5, 1.9, 14], [-2.6, 1.7, 0]], sales: [[0.3, 2.3, -3.6], [0, 1.35, -14]],
+  map: narrow ? [[0, TABLE + 19, 16], [0, TABLE, -1.6]] : [[0.3, TABLE + 13, 19.4], [-0.75, TABLE, 0.6]],
   ice: [[0, 1.75, -18.4], [0, 1.45, -29]], gate: [[0, 1.6, -33.2], [0, 3.5, -47]], tag: [[-6.4, 2, -15.5], [-13, 2.1, -21]], days: [[6.4, 2.2, -15.5], [13, 1.7, -21]],
 };
 // Where Ustad Ji stands in each view. He walks there, and faces the visitor when he arrives.
-const SPOTS = { hero: narrow ? [1.2, 7.4] : [0.4, 6.6], inside: [-1.15, -9.6], sales: [-1.15, -9.6], ice: [0, -25], gate: [1.75, -42.6], tag: [-9.85, -20], days: [11.2, -18.2] };
-const FALLS = 3.5; // seconds until the lights fail and SALES falls
+const SPOTS = { hero: narrow ? [1.2, 7.4] : [0.4, 6.6], inside: [-1.15, -9.6], sales: [-1.15, -9.6], ice: [0, -25], gate: [1.75, -42.6], tag: [-9.85, -20], days: [11.2, -18.2], map: [-2.4, 6.4] };
+const FALLS = 6.2; // seconds until the lights fail and SALES falls
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const smooth = (x) => x * x * (3 - 2 * x);
 // The outlines of S, A, L and E in the typeface Anton (SIL Open Font License), 1 unit tall
@@ -399,7 +402,7 @@ function start() {
   says.hidden = true;
   host.append(says);
   const him = { x: SPOTS.hero[0], z: SPOTS.hero[1], turn: 0, step: 0, going: 0, spot: null, talk: 0, words: "", joy: 0, up: 0, point: 0, sad: 0 };
-  function say(words, seconds) { him.words = words; him.talk = seconds; }
+  document.addEventListener("say", ({ detail }) => { him.words = detail.words; him.talk = detail.seconds; draw(); });
 
   // Sales valley: a stack of coins for every week, and thin rings where the missing coins should be
   const coinShape = new THREE.CylinderGeometry(1, 1, 1, 40), coinLook = new THREE.MeshStandardMaterial({ color: 0xffb648, metalness: 1, roughness: 0.36, envMapIntensity: 3 });
@@ -592,6 +595,208 @@ function start() {
     }
   }
 
+  // Buildings with lit windows, all drawn in one go. Used for the old city around the lane and for the branches.
+  const towerLook = (mapped) => new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { time: { value: 0 }, sweep: { value: mapped ? 0 : 99 }, power: { value: 1 } },
+    vertexShader: `attribute vec4 what; attribute float kind; varying vec3 at, n; varying vec4 w; varying float k, far; varying vec2 ground;
+      void main() {
+        vec3 size = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+        at = position * size; n = normal; w = what; k = kind;
+        vec4 p = modelMatrix * instanceMatrix * vec4(position, 1.0); ground = p.xz;
+        vec4 v = viewMatrix * p; far = -v.z; gl_Position = projectionMatrix * v;
+      }`,
+    fragmentShader: `uniform float time, sweep, power; varying vec3 at, n; varying vec4 w; varying float k, far; varying vec2 ground;
+      float hash(vec2 a) { return fract(sin(dot(a, vec2(12.9898, 78.233))) * 43758.5453); }
+      void main() {
+        ${mapped ? "float cell = 0.105;" : "float cell = 0.95;"}
+        vec2 q = (abs(n.x) > 0.5 ? at.zy : at.xy) / cell; vec2 id = floor(q), f = fract(q);
+        float pane = step(0.24, f.x) * step(f.x, 0.76) * step(0.2, f.y) * step(f.y, 0.78);
+        float seen = ${mapped ? "smoothstep(sweep, sweep - 0.8, length(ground))" : "1.0"};
+        float bad = step(0.5, k) * step(k, 1.5) * seen, wet = step(1.5, k) * step(k, 2.5) * seen, worst = step(2.5, k) * seen;
+        float on = step(${mapped ? "0.34" : "0.74"}, hash(id + w.x * 91.0));
+        float shiver = 1.0 - max(bad, worst) * 0.55 * step(0.55, sin(time * 11.0 + w.x * 40.0) * sin(time * 4.3 + w.x * 9.0));
+        vec3 warm = mix(vec3(1.0, 0.42, 0.1), vec3(1.0, 0.62, 0.26), hash(id.yx + w.x));
+        vec3 light = mix(mix(mix(warm, vec3(1.0, 0.035, 0.012), bad), vec3(0.08, 0.34, 0.8), wet), vec3(1.0, 0.05, 0.015), worst);
+        vec3 stone = ${mapped ? "vec3(0.012, 0.013, 0.015)" : "vec3(0.0016, 0.0022, 0.0034)"} * (1.0 + 1.4 * max(0.0, n.y) + 0.7 * max(0.0, n.x));
+        float side = 1.0 - step(0.5, abs(n.y));
+        vec3 c = stone + light * pane * on * side * shiver * ${mapped ? "(0.62 + 0.5 * bad + 1.6 * worst)" : "0.42"};
+        ${mapped ? "c += light * step(0.5, n.y) * (0.12 + 0.5 * bad + 1.2 * worst); c += light * 0.6 * smoothstep(0.07, 0.0, at.y);" : ""}
+        ${mapped ? "" : "c = mix(c, vec3(0.0035, 0.0055, 0.0095), clamp(far * 0.0062, 0.0, 0.85));"}
+        gl_FragColor = vec4(c * power, 1.0);
+      }` });
+  const towers = (count, look, parent) => {
+    const shape = new THREE.BoxGeometry(1, 1, 1);
+    shape.translate(0, 0.5, 0);
+    const m = new THREE.InstancedMesh(shape, look, count);
+    shape.setAttribute("what", new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4));
+    shape.setAttribute("kind", new THREE.InstancedBufferAttribute(new Float32Array(count), 1));
+    m.frustumCulled = false;
+    parent.add(m);
+    return m;
+  };
+  const raise = (m, i, x, y, z, w, h, d) => { dummy.position.set(x, y, z); dummy.rotation.set(0, 0, 0); dummy.scale.set(w, Math.max(0.001, h), d); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); };
+
+  // The old city all around, a mosque on the skyline, a moon, and paper lanterns rising
+  const CITY = phone ? 170 : 420, cityLook = towerLook(false), oldCity = towers(CITY, cityLook, world), sky = new THREE.Group();
+  world.add(sky);
+  for (let i = 0; i < CITY; i++) {
+    let x, z;
+    do { x = between(-75, 75); z = between(-125, 12); } while ((Math.abs(x) < 24 && z > -52) || (Math.abs(x) < 12 && z > -62) || (z > -12 && Math.abs(x) < 30));
+    raise(oldCity, i, x, 0, z, between(3.5, 8), between(4, 12) + (random() > 0.9 ? 6 : 0), between(3.5, 8));
+    oldCity.geometry.attributes.what.setX(i, random());
+  }
+  const dusk = lit(0x0a1016, { fog: false }), rim = new THREE.MeshStandardMaterial({ color: 0x4a4238, roughness: 0.55, metalness: 0.25, emissive: 0x1a1008, fog: false }), tip = lit(0xe2bf7d, { fog: false });
+  for (const [x, size] of [[0, 1], [-17, 0.62], [17, 0.62]]) {
+    mesh(new THREE.SphereGeometry(9 * size, 40, 24, 0, 6.3, 0, 1.9), rim, x, 15 * size + 4, -104, sky, false).scale.y = 1.12;
+    mesh(new THREE.CylinderGeometry(9 * size, 9 * size, 14 * size, 24), dusk, x, 5, -104, sky, false);
+    mesh(new THREE.ConeGeometry(0.28, 5 * size, 8), tip, x, 27.5 * size + 4, -104, sky, false);
+  }
+  for (const x of [-33, 33]) {
+    mesh(new THREE.CylinderGeometry(1.5, 2.1, 34, 8), rim, x, 17, -100, sky, false);
+    mesh(new THREE.CylinderGeometry(2.4, 2.4, 0.8, 8), dusk, x, 30, -100, sky, false);
+    mesh(new THREE.SphereGeometry(1.9, 20, 12), rim, x, 35.5, -100, sky, false).scale.y = 1.3;
+    glow(WARM, 7, x, 31, -98, sky, 0.5);
+  }
+  const moonDisc = mesh(new THREE.CircleGeometry(6.4, 56), lit(0xf4ead2, { fog: false }), 27, 47, -140, sky, false);
+  moonDisc.material.color.multiplyScalar(0.72);
+  glow(0xa9bcc8, 46, 27, 47, -139, sky, 0.16);
+  for (const [x, y, size] of [[0, 9, 34], [-17, 6, 20], [17, 6, 20]]) glow(WARM, size, x, y, -92, sky, 0.3); // lamps under the domes
+  const LAMPS = phone ? 46 : 110, lampSeeds = Array.from({ length: LAMPS }, () => [between(-34, 34), random(), between(-78, 4), between(0.6, 1.25), random() * 6]);
+  const paper = lit(0xffa850, { fog: false });
+  paper.color.multiplyScalar(1.5);
+  const flying = many(new THREE.CylinderGeometry(0.34, 0.24, 0.62, 10), paper, LAMPS, (d) => d.scale.setScalar(0.0001));
+  flying.castShadow = flying.receiveShadow = false;
+  const lampGlow = points(LAMPS, 0xff9a40, 1.15, (_, i) => lampSeeds[i]);
+  lampGlow.cloud.material.fog = false;
+
+  // Light falling out of the shop into the dusty street
+  const shaftShape = new THREE.ConeGeometry(1, 1, 40, 1, true);
+  shaftShape.translate(0, -0.5, 0);
+  shaftShape.rotateX(-Math.PI / 2);
+  const shaft = mesh(shaftShape, cone.material.clone(), 0.2, 2.35, 0.9, world, false);
+  shaft.material.fragmentShader = shaft.material.fragmentShader.replace("vec3(0.85, 0.95, 1.0)", "vec3(1.0, 0.66, 0.32)");
+  shaft.layers.set(1);
+  shaft.lookAt(-1.3, 0.2, 9);
+  shaft.scale.set(4.2, 2.6, 9.5);
+
+  // Fireworks, for a yes and for an offer that worked
+  const SPARKS = phone ? 90 : 170, works = [0xffd27a, 0xff7a3a, 0xf6f1e4, 0xffb648].map((color) => {
+    const w = points(SPARKS, color, 0.12, () => { const a = random() * 6.28, u = between(-1, 1), q = Math.sqrt(1 - u * u), f = between(0.75, 1.05); return [Math.cos(a) * q * f, u * f, Math.sin(a) * q * f]; });
+    w.cloud.material.fog = false;
+    w.cloud.visible = false;
+    return Object.assign(w, { age: 99, from: [0, 0, 0], loud: false });
+  });
+  const celebrate = (z, y = 9.5) => works.forEach((w, i) => { w.age = -0.35 - i * 0.55; w.from = [(i % 2 ? 1 : -1) * (1.6 + i * 1.1), y + (i % 3) * 1.4, z - i]; w.loud = false; });
+
+  // The model table: every branch of a company as a small lit tower. Height is sales. Money flows home along the arcs.
+  const table = new THREE.Group(), BRANCHES = 30, PARTS = 6, branchLook = towerLook(true), model = towers(BRANCHES * PARTS, branchLook, table);
+  table.position.set(0, TABLE, 0);
+  world.add(table);
+  const twin = new THREE.InstancedMesh(model.geometry, branchLook.clone(), BRANCHES * PARTS); // its reflection, under the glass
+  twin.instanceMatrix = model.instanceMatrix;
+  twin.material.uniforms.power.value = 0.55;
+  twin.scale.y = -1;
+  twin.frustumCulled = false;
+  table.add(twin);
+  const glass = mesh(new THREE.CircleGeometry(60, 64), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { time: { value: 0 }, sweep: { value: 0 }, busy: { value: 0 }, pick: { value: new THREE.Vector3(0, 0, 0) } },
+    vertexShader: "varying vec2 p; void main() { p = position.xy * vec2(1.0, -1.0); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: `uniform float time, sweep, busy; uniform vec3 pick; varying vec2 p;
+      float line(float v, float w) { float d = abs(fract(v - 0.5) - 0.5) / fwidth(v); return 1.0 - smoothstep(w, w + 1.0, d); }
+      void main() {
+        float r = length(p), edge = smoothstep(9.5, 5.5, r);
+        float grid = max(line(p.x * 1.25, 0.0), line(p.y * 1.25, 0.0)) * 0.16 + line(r * 0.5, 0.2) * 0.2;
+        float wave = busy * (smoothstep(0.55, 0.0, abs(r - sweep)) * 0.9 + smoothstep(2.4, 0.0, sweep - r) * step(r, sweep) * 0.22);
+        float ring = pick.z * smoothstep(0.05, 0.0, abs(length(p - pick.xy) - 0.5 - fract(time * 0.5) * 1.3)) * (1.0 - fract(time * 0.5));
+        vec3 c = vec3(0.005, 0.0065, 0.008) * smoothstep(26.0, 4.0, r) + vec3(0.89, 0.72, 0.42) * (grid * 0.42 * edge + wave * edge) + vec3(1.0, 0.25, 0.1) * ring;
+        gl_FragColor = vec4(c, mix(1.0, 0.8, edge));
+      }` }), 0, 0.001, 0, table, false);
+  glass.rotation.x = -Math.PI / 2;
+  glass.renderOrder = 1;
+  const beam = mesh(new THREE.CylinderGeometry(0.05, 0.26, 7, 24, 1, true), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { power: { value: 0 } },
+    vertexShader: "varying float h; void main() { h = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: "uniform float power; varying float h; void main() { gl_FragColor = vec4(vec3(1.0, 0.12, 0.03) * pow(1.0 - h, 2.6) * power, 1.0); }" }), 0, 3.5, 0, table, false);
+  beam.renderOrder = 3;
+  const FLOW = 7, arcs = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xe2bf7d, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending }));
+  arcs.material.color.multiplyScalar(0.7);
+  arcs.frustumCulled = false;
+  arcs.renderOrder = 2;
+  table.add(arcs);
+  const dots = points(BRANCHES * FLOW, 0xffc070, 0.075, (_, i) => i);
+  const stars = points(phone ? 120 : 320, 0xdfe9ef, 0.06, () => { const a = random() * 6.28, d = between(16, 60); return [Math.cos(a) * d, TABLE + between(-4, 26), Math.sin(a) * d - 8]; });
+  stars.cloud.material.fog = dots.cloud.material.fog = false;
+  stars.move((q) => q);
+  const tableLight = new THREE.PointLight(0xffc98a, 0, 30, 1.2);
+  tableLight.position.set(-3, TABLE + 7, 7);
+  world.add(tableLight);
+  const HOME = [-3.0, 5.0]; // head office, near the sea
+  let plan = null, rise = 0, sweep = 0, busy = 0;
+  const cityLabels = new Map(), pickLabel = Object.assign(document.createElement("div"), { className: "leak-label", hidden: true });
+  host.append(pickLabel);
+  const spotOf = ([lon, lat]) => [(lon - 71.0) * 1.42, (29.6 - lat) * 1.38];
+
+  function layOut(m) { // builds the towers of one company
+    const seen = {}, top = Math.max(...m.branches.map((b) => b.sales)), line = [];
+    for (const label of cityLabels.values()) label.remove();
+    cityLabels.clear();
+    plan = { id: m.id, list: m.branches.map((b, i) => {
+      const [cx, cz] = spotOf(b.at), k = (seen[b.city] = (seen[b.city] ?? -1) + 1), turn = k * 2.4 + 0.6, out = k ? 0.6 + k * 0.05 : 0;
+      const x = cx + Math.cos(turn) * out, z = cz + Math.sin(turn) * out, high = 0.6 + (b.sales / top) ** 1.6 * 2.3;
+      if (!k) { const label = Object.assign(document.createElement("div"), { className: "city-label", textContent: b.city }); host.append(label); cityLabels.set(b.city, Object.assign(label, { at: [cx, cz] })); }
+      let before = null;
+      for (let j = 0; j <= 20; j++) { const p = curve(x, z, j / 20); if (before) line.push(...before, ...p); before = p; }
+      const parts = Array.from({ length: PARTS }, (_, j) => { const a = (Math.sin(i * 7 + j * 13) + 1) * 3.14; return j ? [x + Math.cos(a) * 0.21, z + Math.sin(a) * 0.21, 0.1 + (j % 3) * 0.025, high * (0.18 + ((i * 3 + j * 5) % 7) * 0.055)] : [x, z, 0.19, high]; });
+      return { ...b, x, z, high, parts, far: Math.hypot(x, z) };
+    }) };
+    arcs.geometry.dispose();
+    arcs.geometry = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(line), 3));
+    plan.list.forEach((b, i) => b.parts.forEach((_, j) => model.geometry.attributes.what.setX(i * PARTS + j, ((i * 17 + j * 5) % 97) / 97)));
+    model.geometry.attributes.what.needsUpdate = true;
+    rise = sweep = 0;
+  }
+  function curve(x, z, k) { // from a branch to head office
+    return [x + (HOME[0] - x) * k, Math.sin(Math.PI * k) * (0.5 + Math.hypot(HOME[0] - x, HOME[1] - z) * 0.2) + 0.05, z + (HOME[1] - z) * k];
+  }
+
+  function drawTable(s, dt, t, w, h, wide) {
+    const m = s.map, near = camera.position.y > TABLE * 0.45, shown = m && s.view === "map" && camera.position.y > TABLE - 4;
+    table.visible = Boolean(m) && near;
+    dots.cloud.visible = stars.cloud.visible = table.visible;
+    tableLight.intensity = table.visible ? 60 : 0;
+    if (m && plan?.id !== m.id) layOut(m);
+    for (const label of cityLabels.values()) label.hidden = !shown || rise < 0.7;
+    pickLabel.hidden = !(shown && m.pick && sweep > 6);
+    if (!table.visible) return;
+    rise = ease(rise, camera.position.y > TABLE - 12 || still ? 1 : 0, 0.75, dt);
+    if (m.sweep) sweep = still ? 12 : Math.min(12, sweep + dt * 2.1);
+    busy = ease(busy, m.sweep && sweep < 11 ? 1 : 0, 2, dt);
+    const kinds = { down: 1, leak: 1, rain: 2 }, pick = plan.list.find((b) => b.branch_id === m.pick?.id), attr = model.geometry.attributes.kind;
+    plan.list.forEach((b, i) => {
+      const up = still ? 1 : smooth(clamp(rise * 1.9 - (b.far / 8) * 0.8)), kind = b === pick ? 3 : kinds[m.marks[b.branch_id]] || 0;
+      b.parts.forEach(([x, z, wideness, high], j) => { raise(model, i * PARTS + j, x, 0, z, wideness * 2, high * up, wideness * 2); attr.setX(i * PARTS + j, kind); });
+    });
+    for (let i = plan.list.length * PARTS; i < BRANCHES * PARTS; i++) raise(model, i, 0, -50, 0, 0.001, 0.001, 0.001);
+    model.instanceMatrix.needsUpdate = attr.needsUpdate = true;
+    for (const look of [branchLook, twin.material]) { look.uniforms.time.value = t; look.uniforms.sweep.value = m.sweep ? sweep : 0; }
+    Object.assign(glass.material.uniforms.time, { value: t });
+    glass.material.uniforms.sweep.value = sweep;
+    glass.material.uniforms.busy.value = busy;
+    glass.material.uniforms.pick.value.set(pick?.x || 0, pick?.z || 0, pick && sweep > 6 ? 1 : 0);
+    beam.position.x = pick?.x || 0;
+    beam.position.z = pick?.z || 0;
+    beam.material.uniforms.power.value = ease(beam.material.uniforms.power.value, pick && sweep > 6 ? 0.6 + Math.sin(t * 3) * 0.1 : 0, 2, dt);
+    arcs.material.opacity = 0.17 * rise;
+    dots.move((i) => { // money travels home; from a leaking branch it falls to the floor on the way
+      const b = plan.list[Math.floor(i / FLOW)];
+      if (!b) return [0, -99, 0];
+      const k = ((t * 0.13 + (i % FLOW) / FLOW + b.far * 0.37) % 1), leaks = m.marks[b.branch_id] === "leak", p = curve(b.x, b.z, k), drop = leaks ? Math.max(0, k - 0.22) * 9 : 0;
+      return [p[0], drop > p[1] || rise < 0.8 ? -99 : TABLE + p[1] - drop * drop * 0.35, p[2]];
+    });
+    if (shown) {
+      const hide = !wide ? new Set(["Sukkur", "Bahawalpur", "Gujranwala", "Rawalpindi", "Hyderabad", "Faisalabad", "Sialkot", "Multan"]) : new Set();
+      for (const [name, label] of cityLabels) { if (hide.has(name)) label.hidden = true; if (!label.hidden) { const p = onScreen(label.at[0], TABLE, label.at[1] + 0.62, w, h); if (p) label.style.transform = `translate(-50%, 0) translate(${p[0]}px, ${p[1]}px)`; } }
+      if (!pickLabel.hidden) { write(pickLabel, m.pick.lines, "note"); float(pickLabel, spot.set(pick.x, TABLE + pick.high + 0.35, pick.z), w, h, wide, 0); }
+    }
+  }
+
   // Picture: a soft glow around bright things, then film colour
   const composer = new THREE.EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: phone ? 2 : 4 }));
   const bloom = new THREE.UnrealBloomPass(new THREE.Vector2(4, 4), 0.34, 0.65, 0.95);
@@ -600,10 +805,10 @@ function start() {
   composer.addPass(new THREE.OutputPass());
 
   // Everything that changes
-  const HIGH = V(narrow ? 2 : 5.5, narrow ? 13 : 10.5, narrow ? 31 : 27), eye = HIGH.clone(), look = V(-2.5, 0.5, 2), toEye = V(), toLook = V(), spot = V();
+  const HIGH = V(narrow ? 3 : 9, narrow ? 24 : 21, narrow ? 40 : 36), eye = HIGH.clone(), look = V(4, 21, -60), toEye = V(), toLook = V(), spot = V();
   let opened = null, wet = 0, scan = 0, open = 0, wait = 0, off = 0, flow = 0, bright = 0, seenBurst = 0, burstAge = 9, mx = 0, my = 0, px = 0, py = 0, begun = null, shake = 0, up = 0;
   addEventListener("pointermove", (e) => { mx = e.clientX / innerWidth - 0.5; my = e.clientY / innerHeight - 0.5; });
-  let poke = null, flash = 0, dead = 1, begged = 0;
+  let poke = null, flash = 0, dead = 1, begged = 0, stormy = false;
   addEventListener("pointerdown", (e) => { if (!still && !e.target.closest("a, button, input, form, summary, section")) poke = [e.clientX, e.clientY]; });
   const ease = (from, to, speed, dt) => still ? to : from + (to - from) * (1 - Math.exp(-speed * dt));
   const colour = new THREE.Color(), cold = new THREE.Color(ICE), hot = new THREE.Color(WARM);
@@ -628,13 +833,14 @@ function start() {
     letters.forEach((l) => { l.angle = still && s.normal ? 1 : 0; l.speed = 0; l.hit = 9; l.landed = still; l.hop = l.rise = 0; });
     begun = null;
     begged = 0;
+    stormy = false;
   }
 
   function target(s) {
     const { into, out } = window.flight, story = document.getElementById("story");
     const live = s.view && story.offsetHeight && story.getBoundingClientRect().top < innerHeight * 0.75;
     const mix = ([a, b], [c, d], k) => { toEye.set(...a).lerp(spot.set(...c), k); toLook.set(...b).lerp(spot.set(...d), k); };
-    if (live) mix(VIEWS[s.view], VIEWS[s.view], 0);
+    if (live || (s.view === "map" && into > 0.5)) mix(VIEWS[s.view], VIEWS[s.view], 0);
     else if (out > 0) mix(VIEWS.inside, VIEWS.sales, smooth(out));
     else mix(VIEWS.hero, VIEWS.inside, smooth(into));
     return { live, into };
@@ -643,13 +849,13 @@ function start() {
   // The letters crash down from the sky. When the lights fail they topple, and later they keep trying to get up.
   function drawLetters(s, dt, age) {
     letters.forEach((l, i) => {
-      const down = s.normal > 0 && i >= (s.raised || 0), start = FALLS + i * 0.15, drop = still ? 1 : clamp((age - 0.35 - i * 0.24) / 0.5);
-      if (drop >= 1 && !l.landed) { l.landed = true; l.hit = 0; shake = 0.75; knock(l.x, 0.2, l.base + 0.4, 3, 0.7); }
+      const down = s.normal > 0 && i >= (s.raised || 0), start = FALLS + i * 0.15, drop = still ? 1 : clamp((age - 3.1 - i * 0.24) / 0.5);
+      if (drop >= 1 && !l.landed) { l.landed = true; l.hit = 0; shake = 0.75; window.effect("thud", 0.8); knock(l.x, 0.2, l.base + 0.4, 3, 0.7); }
       if (still) l.angle = down ? 1 : 0;
       else if (down && age > start) {
         l.speed += (1.2 + l.angle * 9) * dt;
         l.angle += l.speed * dt;
-        if (l.angle >= 1) { l.angle = 1; if (l.speed > 1.2) { if (l.hit > 0.8) { l.hit = 0; shake = 1.2; knock(l.x, 0.3, l.base + 0.5, 4, 0.9); } l.speed *= -0.22; } else l.speed = 0; }
+        if (l.angle >= 1) { l.angle = 1; if (l.speed > 1.2) { if (l.hit > 0.8) { l.hit = 0; shake = 1.2; window.effect("thud"); window.effect("coin", 0.7); knock(l.x, 0.3, l.base + 0.5, 4, 0.9); } l.speed *= -0.22; } else l.speed = 0; }
       } else if (!down) {
         if (l.angle > 0.9 && !still) knock(l.x, 0.4, l.base, 12, 1.2);
         l.angle = ease(l.angle, 0, 1.5, dt); l.speed = 0;
@@ -681,16 +887,41 @@ function start() {
     letterLook.emissiveIntensity = 0.05;
   }
 
+  function drawSky(dt, t) {
+    const street = camera.position.y < TABLE * 0.6;
+    sky.visible = oldCity.visible = flying.visible = lampGlow.cloud.visible = street;
+    cityLook.uniforms.power.value = 0.35 + 0.65 * dead + flash;
+    if (street) {
+      const at = (i) => { const [x, k, z, , turn] = lampSeeds[i], q = (k + t * 0.0075) % 1; return [x + Math.sin(t * 0.25 + turn) * 1.4, 7 + q * 44, z + Math.cos(t * 0.2 + turn)]; };
+      lampSeeds.forEach((l, i) => { const [x, y, z] = at(i), size = l[3] * clamp((51 - y) / 6) * clamp((y - 7) / 3); put(flying, i, x, y, z, Math.sin(t * 0.6 + l[4]) * 0.12, l[4], 0, Math.max(0.0001, size), Math.max(0.0001, size)); });
+      flying.instanceMatrix.needsUpdate = true;
+      lampGlow.move((_, i) => at(i));
+    }
+    shaft.material.uniforms.power.value = 0.13 * bright * dead * clamp((eye.z - 2) / 6);
+    for (const f of works) {
+      f.age += dt;
+      f.cloud.visible = f.age > 0 && f.age < 2.6 && !still;
+      if (!f.cloud.visible) continue;
+      if (!f.loud) { f.loud = true; window.effect("boom", 0.7); }
+      const out = 4.2 * (1 - Math.exp(-f.age * 2.2)), fall = f.age * f.age * 0.55;
+      f.move(([x, y, z]) => [f.from[0] + x * out, f.from[1] + y * out - fall, f.from[2] + z * out]);
+      f.cloud.material.opacity = clamp(1.5 - f.age * 0.6);
+    }
+  }
+
   const onScreen = (x, y, z, w, h) => { const p = spot.set(x, y, z).project(camera); return p.z < 1 ? [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h] : null; };
 
   // Ustad Ji walks to where the story is, holds up his lantern, points at what matters and talks
   function drawUstad(s, dt, t, age, live, into, w, h, wide) {
-    const name = live ? (s.view === "shop" ? "hero" : s.view) : window.flight.out > 0.12 ? "sales" : into > 0.55 ? "inside" : "hero";
-    const [gx, gz] = SPOTS[name];
+    const name = s.view === "map" && into > 0.5 ? "map" : live ? (s.view === "shop" ? "hero" : s.view) : window.flight.out > 0.12 ? "sales" : into > 0.55 ? "inside" : "hero";
+    let [gx, gz] = SPOTS[name];
+    if (name === "map" && s.map.pick && sweep > 6 && plan) { const b = plan.list.find((x) => x.branch_id === s.map.pick.id); if (b) { gx = b.x - 1.4; gz = b.z + 0.75; } }
+    const floor = name === "map" ? TABLE : 0;
+    if (him.floor !== floor) { him.floor = floor; him.x = gx - 1.5; him.z = gz + 0.5; }
     if (still) { him.x = gx; him.z = gz; }
     else if (name === "hero" && age < FALLS + 1) { him.x = gx + (narrow ? 2.6 : 5.6); him.z = gz - 0.4; } // he waits outside the picture until SALES has fallen
     else if (Math.hypot(gx - him.x, gz - him.z) > 8) {
-      const p = onScreen(him.x, 1, him.z, w, h);
+      const p = onScreen(him.x, him.floor + 1, him.z, w, h);
       if (!p || p[0] < -60 || p[0] > w + 60 || him.z > camera.position.z) { him.x = gx + (gx > 0.5 ? 1 : -1) * 2.6; him.z = gz - 1.6; }
     }
     if (him.spot !== name) {
@@ -699,20 +930,19 @@ function start() {
     }
     const dx = gx - him.x, dz = gz - him.z, left = Math.hypot(dx, dz), pace = still || left < 0.03 ? 0 : Math.min(Math.max(0.5, left * 1.1), left > 8 ? 6 : 2.3);
     if (pace) { const go = Math.min(left, pace * dt); him.x += (dx / left) * go; him.z += (dz / left) * go; him.step += pace * dt * 4.6; }
+    ustad.visible = still || name !== "hero" || age > FALLS + 0.9;
     him.going = ease(him.going, pace > 0.55 ? 1 : 0, 7, dt);
-    const face = him.going > 0.5 ? Math.atan2(dx, dz) : Math.atan2(camera.position.x - him.x, camera.position.z - him.z) + (name === "sales" ? 0.5 : name === "gate" ? -0.35 : 0);
+    const face = him.going > 0.5 ? Math.atan2(dx, dz) : Math.atan2(camera.position.x - him.x, camera.position.z - him.z) + (name === "sales" || name === "map" ? 0.5 : name === "gate" ? -0.35 : 0);
     let bend = ((face - him.turn + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
     him.turn += still ? bend : bend * (1 - Math.exp(-6 * dt));
 
     const here = left < 0.4;
     if (here && !him.said && !still) { // one line when he arrives
       him.said = true;
-      if (name === "hero" && s.normal > 0 && !s.raised) say("Fikar na karo. Main dekhta hoon.", 5);
+      if (name === "hero" && s.normal > 0 && !s.raised) window.speak("hello");
     }
-    if (s.gate !== him.gate) { if (name === "gate" && s.gate === "open") { say("Manzoor! Chalo shuru karte hain.", 4.5); him.joy = 1.8; } him.gate = s.gate; }
-    if (name === "gate" && here && s.gate === "waiting" && him.talk <= 0 && !him.asked && !still) { him.asked = true; say("Aap haan kahein, tab hi.", 6); }
-    if (s.gate === "closed") him.asked = false;
-    if (s.burst !== him.burst) { if (him.burst !== undefined && s.burst > him.burst) { him.joy = 3.2; say("Dekha? Wapas aa gaye!", 4.5); } him.burst = s.burst; }
+    if (s.gate !== him.gate) { if (s.gate === "open") { him.joy = 1.8; celebrate(-52); } him.gate = s.gate; }
+    if (s.burst !== him.burst) { if (him.burst !== undefined && s.burst > him.burst) { him.joy = 3.2; celebrate(-38, 8); } him.burst = s.burst; }
 
     // Bright lights on white cotton burn out, so his clothes darken a little under them
     him.shade = ease(him.shade ?? 1, name === "ice" ? 0.24 : name === "gate" ? 0.5 : 0.85, 2, dt);
@@ -721,9 +951,9 @@ function start() {
     // Pose
     him.joy = Math.max(0, him.joy - dt);
     const walk = him.going, swing = Math.sin(him.step) * walk, idle = 1 - walk, jump = him.joy > 0 ? Math.abs(Math.sin(him.joy * 6)) : 0, chat = him.talk > 0 ? 1 : 0;
-    him.up = ease(him.up, jump ? 2.6 : here ? (["ice", "sales", "tag", "days"].includes(name) ? 1.75 : 1.25) : 0.75, 4, dt);
-    him.point = ease(him.point, jump ? 2.6 : here && ["sales", "tag", "days", "inside"].includes(name) ? 1.35 : here && name === "hero" ? 0.55 + chat * 0.5 : here && name === "gate" && s.gate === "open" ? 1.4 : 0.1, 4, dt);
-    ustad.position.set(him.x, jump * 0.28, him.z);
+    him.up = ease(him.up, jump ? 2.6 : here ? (["ice", "sales", "tag", "days", "map"].includes(name) ? 1.75 : 1.25) : 0.75, 4, dt);
+    him.point = ease(him.point, jump ? 2.6 : here && ["sales", "tag", "days", "inside", "map"].includes(name) ? 1.35 : here && name === "hero" ? 0.55 + chat * 0.5 : here && name === "gate" && s.gate === "open" ? 1.4 : 0.1, 4, dt);
+    ustad.position.set(him.x, him.floor + jump * 0.28, him.z);
     ustad.rotation.y = him.turn;
     legs[0].rotation.x = swing * 0.75;
     legs[1].rotation.x = -swing * 0.75;
@@ -748,7 +978,7 @@ function start() {
     lanternGlow.material.opacity = 0.4 * flicks;
     him.talk = Math.max(0, him.talk - dt);
     says.hidden = !him.talk || still;
-    if (!says.hidden) { if (says.textContent !== him.words) says.textContent = him.words; float(says, spot.set(him.x, narrow ? 2.2 : 2.35, him.z), w, h, wide, 0, wide && into < 0.5 ? w : 0); }
+    if (!says.hidden) { if (says.textContent !== him.words) says.textContent = him.words; float(says, spot.set(him.x, him.floor + (narrow ? 2.2 : 2.35), him.z), w, h, wide, 0, wide && into < 0.5 ? w : 0); }
   }
 
   // Click the word, or Ustad Ji
@@ -757,8 +987,8 @@ function start() {
     poke = null;
     if (window.flight.into > 0.4) return;
     const near = (p, reach) => p && Math.hypot(p[0] - x, p[1] - y) < reach, size = Math.min(w * 0.3, h) * 0.13;
-    if (near(onScreen(him.x, 1.1, him.z, w, h), size * 1.5)) { him.joy = 1; say(["Ji janab?", "Pehle masla, phir ilaaj.", "Hisaab jhoot nahi bolta."][Math.floor(random() * 3)], 3); return; }
-    for (const l of letters) if (l.landed && !l.hop && near(onScreen(l.g.position.x, 0.75, l.base, w, h), size)) { l.rise = 5.4; knock(l.g.position.x, 0.5, l.base + 0.4, 12, 1.1); shake = 0.4; return; }
+    if (near(onScreen(him.x, 1.1, him.z, w, h), size * 1.5)) { him.joy = 1; window.speak(["poke1", "poke2", "poke3"][him.poked = ((him.poked ?? -1) + 1) % 3]); return; }
+    for (const l of letters) if (l.landed && !l.hop && near(onScreen(l.g.position.x, 0.75, l.base, w, h), size)) { l.rise = 5.4; window.effect("coin"); knock(l.g.position.x, 0.5, l.base + 0.4, 12, 1.1); shake = 0.4; return; }
   }
 
   function put(m, i, x, y, z, a, b, c, r, h) { dummy.position.set(x, y, z); dummy.rotation.set(a, b, c); dummy.scale.set(r, h, r); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); }
@@ -772,7 +1002,7 @@ function start() {
     const age = now - begun;
 
     // Camera, carried by hand: it breathes a little and never stops dead
-    const { live, into } = target(s), arrive = still ? 1 : Math.min(1, age / 5), speed = live ? 1.25 : arrive < 1 ? 0.55 + arrive * 1.2 : 6, trip = eye.distanceTo(toEye);
+    const { live, into } = target(s), arrive = still ? 1 : Math.min(1, age / 6), speed = live ? 1.25 : arrive < 1 ? 0.12 + arrive * arrive * 2.4 : 6, trip = eye.distanceTo(toEye);
     if (!waiting || still) for (const k of ["x", "y", "z"]) { eye[k] = ease(eye[k], toEye[k], speed, dt); look[k] = ease(look[k], toLook[k], speed * 1.2, dt); }
     px = ease(px, mx, 2.4, dt);
     py = ease(py, my, 2.4, dt);
@@ -792,9 +1022,12 @@ function start() {
 
     drawLetters(s, dt, age);
     drawUstad(s, dt, t, age, live, into, w, h, wide);
+    drawTable(s, dt, t, w, h, wide);
+    drawSky(dt, t);
     if (poke) poked(s, w, h);
 
     // The moment sales fall: lightning, and the whole lane loses its lights
+    if (!still && s.normal > 0 && !stormy && age > FALLS - 0.35) { stormy = true; window.effect("thunder"); }
     const since = age - (FALLS - 0.35), failing = !still && s.normal > 0 && since > 0 && since < 3;
     flash = failing ? Math.max(0, 1 - since * 7) + Math.max(0, 0.8 - Math.abs(since - 0.3) * 9) : 0;
     dead = still || !(s.normal > 0) ? 1 : failing ? (since < 0.12 ? 1 : since < 1.5 ? 0.04 : Math.sin(since * 40) > 0.1 ? 0.9 : 0.15) : 1;

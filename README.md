@@ -37,6 +37,31 @@ The first offer ends differently in the other four businesses:
 | Clothing shop | A 40% sale raised sales 12% but cut profit 60% | 20% off earns more, so it is kept |
 | Tea house | None worth fixing. Rain explains 93.7% of the drop | "Keep your money" |
 
+### Big businesses: head office first, then one branch
+
+Four invented national companies are built in, with **100 branches and about 150,000 mock sales**: restaurants, supermarkets, fashion stores and pharmacies.
+
+1. **The agent starts at head office.** It reads every branch, tests whether the whole company is falling or only some branches, and leaves out branches where rain explains the drop.
+2. **It finds the leak in each branch**, even where sales look healthy but a discount or a quiet day loses money.
+3. **It goes where the most money is leaking.** For the restaurants, 3 of 24 branches hold 60% of the leak.
+4. **It opens that branch's own sales file** and runs the full visit: diagnosis, offer, owner's approval, a fair test and an honest verdict.
+5. **It names the other branches with the same leak.** The offer is tested there next, never copied blindly.
+
+The step endpoint keeps nothing between calls: the page sends the steps already done and any server can do the next one. The saved facts about all branches (`app/data/chains.json`) come from the same leak finder that the agent uses, and a test rebuilds every sales file to check them. The companies, branches and numbers are invented.
+
+On the page each branch is a lit tower on a model table. Height is sales, red is leaking, blue is rain.
+
+### Turning Gemini on
+
+- **Cloud Run:** set `GOOGLE_CLOUD_PROJECT`. The service account is used, so there is no key.
+- **Anywhere else, such as Vercel:** set `GEMINI_API_KEY` in the host's settings, with a key from AI Studio. Never put a key in the code.
+
+Then Gemini chooses the order of the steps, reads what owners say and writes the explanations. Python still does all the maths, and fixed rules take over if Gemini fails.
+
+### Voice
+
+Ustad Ji speaks short recorded lines in Hindi and Urdu, with captions. They are in `static/voice` and were made with the open-source Kokoro model (Apache 2.0). Sound plays only if the visitor turns it on.
+
 ### One campaign for several shops
 
 The brief's own example: a restaurant, a salon and a clothing shop share Rs 50,000. Then the salon refuses anything above 15% and the budget is cut to Rs 40,000.

@@ -52,8 +52,10 @@ class GeminiPlanner:
         if client is None:
             from google import genai
 
+            options = {"timeout": settings.gemini_timeout_ms}
             client = genai.Client(enterprise=True, project=settings.project, location=settings.location,
-                                  http_options={"timeout": settings.gemini_timeout_ms})
+                                  http_options=options) if settings.project else \
+                genai.Client(api_key=settings.gemini_api_key, http_options=options)
         self.client = client
 
     def _generate(self, prompt: str, config: dict):

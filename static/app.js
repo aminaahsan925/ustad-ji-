@@ -10,7 +10,7 @@ function setMotion(on) {
   window.calm = !on;
   PACE = on ? 650 : 0;
   document.documentElement.classList.toggle("calm", !on);
-  $("motion").textContent = on ? "Pause animation" : "Play animation";
+  $("motion").textContent = on ? "Pause" : "Play";
   document.dispatchEvent(new Event("motion"));
 }
 setMotion(saved ? saved === "on" : !matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -50,7 +50,7 @@ function showError(message) {
 
 // The 3D world draws whatever is in this object. See stage.js.
 
-window.scene = { name: null, title: "", glow: 1, weeks: [], normal: 0, view: null, rain: false, scan: false, ghosts: [], thaw: 0, stay: null, tag: null, days: null, quiet: 0, gate: "closed", flow: false, burst: 0, raised: 0 };
+window.scene = { name: null, title: "", glow: 1, weeks: [], normal: 0, view: null, rain: false, scan: false, ghosts: [], thaw: 0, stay: null, tag: null, days: null, quiet: 0, gate: "closed", flow: false, burst: 0, raised: 0, map: null };
 const VIEW = { lost_customers: "ice", discounts: "tag", quiet_day: "days" };
 const SHORT = { discounts: "Losing discount", quiet_day: "Quiet day" };
 let fixedBefore = new Set(); // leaks closed earlier in this journey
@@ -77,6 +77,63 @@ function markLeak(id, state) {
 }
 const thaw = (to) => { if (working === "lost_customers") setScene({ thaw: Math.max(window.scene.thaw, to) }); };
 const shortDay = (day) => new Date(day + "T00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
+// Ustad Ji's voice: short recorded lines in Hindi and Urdu, with the same words as a caption. Nothing plays until the visitor turns sound on.
+
+const LINES = {
+  hello: "Fikar na karo bachon, main dekhta hoon.", network: "Arey wah, itna bara karobar! Ek ek branch dekhta hoon.",
+  branch: "Mil gaya! Sab se zyada paisa yahan se beh raha hai.", look: "Zara thehro, pehle hisaab dekhta hoon.",
+  lost: "Yeh dekho, purane gahak wapas nahi aaye.", deal: "Yeh discount to khud paisa kha raha hai.",
+  quiet: "Yeh ek din bilkul sunsaan hai.", rain: "Barish ka qasoor hai. Apna paisa bacha kar rakho.",
+  ask: "Ilaaj tayyar hai. Aap haan kahein, tab hi chalega.", yes: "Manzoor! Chalo, kaam shuru karte hain.",
+  won: "Shabash! Dekha? Gahak wapas aa gaye.", stop: "Sach bolunga. Yeh tareeqa nahi chala, isay band karta hoon.",
+  poke1: "Ji janab?", poke2: "Pehle masla, phir ilaaj.", poke3: "Hisaab jhoot nahi bolta.",
+};
+const clips = {};
+let soundOn = false, ear = null, speaking = null;
+function setSound(on) {
+  soundOn = on;
+  $("sound").textContent = on ? "Sound off" : "Sound on";
+  $("sound").setAttribute("aria-pressed", on);
+  if (!on) speaking?.pause();
+  if (on && !ear) {
+    try { ear = new AudioContext(); nightAir(); } catch { /* no effects on this device; the voice still works */ }
+    for (const name of Object.keys(LINES)) clips[name] = Object.assign(new Audio(`voice/${name}.mp3`), { preload: "auto" });
+  }
+  if (ear) on ? ear.resume() : ear.suspend();
+}
+window.speak = (name) => {
+  document.dispatchEvent(new CustomEvent("say", { detail: { words: LINES[name], seconds: 1.6 + LINES[name].length * 0.062 } }));
+  if (!soundOn) return;
+  speaking?.pause();
+  speaking = clips[name];
+  speaking.currentTime = 0;
+  speaking.play().catch(() => {});
+};
+const noise = () => {
+  const b = ear.createBuffer(1, ear.sampleRate * 2, ear.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return Object.assign(ear.createBufferSource(), { buffer: b });
+};
+function nightAir() { // a quiet street at night: low, slow, almost nothing
+  const wind = noise(), low = Object.assign(ear.createBiquadFilter(), { type: "lowpass" }), level = ear.createGain();
+  wind.loop = true;
+  low.frequency.value = 260;
+  level.gain.value = 0.02;
+  wind.connect(low).connect(level).connect(ear.destination);
+  wind.start();
+}
+window.effect = (kind, force = 1) => { // made here, so nothing has to be downloaded
+  if (!soundOn || !ear) return;
+  const t = ear.currentTime, out = ear.createGain();
+  out.connect(ear.destination);
+  const hit = (node, level, fade) => { const g = ear.createGain(); g.gain.setValueAtTime(level * force, t); g.gain.exponentialRampToValueAtTime(0.0001, t + fade); node.connect(g).connect(out); node.start(t); node.stop(t + fade); };
+  if (kind === "thud") { const o = ear.createOscillator(); o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(34, t + 0.3); hit(o, 0.55, 0.5); }
+  if (kind === "thunder") { const n = noise(), low = Object.assign(ear.createBiquadFilter(), { type: "lowpass" }); low.frequency.setValueAtTime(900, t); low.frequency.exponentialRampToValueAtTime(60, t + 1.8); const g = ear.createGain(); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 2); n.connect(low).connect(g).connect(out); n.start(t); n.stop(t + 2); }
+  if (kind === "coin") [1960, 2640, 3520].forEach((f, i) => { const o = ear.createOscillator(); o.type = "triangle"; o.frequency.value = f * (0.97 + Math.random() * 0.06); hit(o, 0.05 / (i + 1), 0.35 + i * 0.1); });
+  if (kind === "boom") { const n = noise(), band = Object.assign(ear.createBiquadFilter(), { type: "bandpass" }); band.frequency.value = 420; const g = ear.createGain(); g.gain.setValueAtTime(0.3, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9); n.connect(band).connect(g).connect(out); n.start(t); n.stop(t + 0.9); }
+};
+$("sound").onclick = () => { setSound(!soundOn); if (soundOn) window.speak("poke1"); };
 
 // The war room: the agent's own findings, in a few words
 
@@ -165,7 +222,7 @@ function drawBusiness(b) {
   $("counter").hidden = !lost;
   $("log").replaceChildren();
   document.querySelectorAll("#tabs button").forEach((t) => t.setAttribute("aria-pressed", t.dataset.id === b.business_id));
-  $("source").textContent = b.is_sample ? "Mock data only" : "Your uploaded file";
+  $("source").textContent = b.company ? "Now visiting " + b.title : b.is_sample ? "Mock data only" : "Your uploaded file";
   const down = b.change_pct < 0;
   $("lead").textContent = b.change_pct === 0 ? "Sales are not growing" : down ? "Sales are down" : "Sales are up";
   $("change").textContent = Math.abs(b.change_pct) + "%";
@@ -341,6 +398,8 @@ const SHOW = {
     sized.forEach((x) => setLeak(x.id, x.size));
     setScene({ rain: d.why === "weather", view: VIEW[d.chosen] || "sales" });
     if (d.why === "weather") log("Cause: the weather", true);
+    const line = d.why === "weather" ? "rain" : { lost_customers: "lost", discounts: "deal", quiet_day: "quiet" }[d.chosen];
+    if (line) window.speak(line);
     add(el("section", { className: "card verdict" }, text("h2", d.headline), d.guess ? text("p", d.guess.text) : null, text("p", d.explanation),
       sized.length ? bars(sized.map((x) => ({ label: x.name, value: x.size }))) : null,
       sized.length ? text("p", "Leak size every 4 weeks. Not all of it can be won back.", "by") : null, writer(d.written_by)));
@@ -353,6 +412,7 @@ const SHOW = {
     thaw(1);
     setScene({ view: "gate", gate: "waiting" });
     log("Waiting for the owner");
+    window.speak("ask");
     const input = el("input", { required: true, maxLength: 200, autocomplete: "off", placeholder: "15% se zyada nahi, budget 40 hazar" });
     input.setAttribute("aria-label", "Your own limits");
     const refuse = el("form", { className: "refuse" }, text("label", "Not happy? Say it your way, in English or Roman Urdu"),
@@ -379,6 +439,7 @@ const SHOW = {
     markLeak(working, "testing");
     thaw(1);
     log("Owner approved: gate open");
+    window.speak("yes");
     const paper = [...document.querySelectorAll(".gate")].at(-1);
     if (paper) paper.append(text("p", "Manzoor", "stamp"));
     setScene({ view: "gate", gate: "open", flow: true });
@@ -404,6 +465,8 @@ const SHOW = {
     } else setScene({ flow: false });
     markLeak(working, d.decision === "STOP" ? "open" : d.status === "RUNNING" ? "testing" : "fixed");
     if (d.status === "RUNNING") liveControls();
+    window.speak(d.decision === "STOP" ? "stop" : m.extra_profit > 0 ? "won" : "poke3");
+    if (d.decision !== "STOP" && m.extra_profit > 0 && current.company) moreBranches(card);
   },
   report(d) {
     setScene({ view: VIEW[d.next?.same_leak ? working : null] || "shop", gate: "closed", flow: false });
@@ -430,6 +493,142 @@ const SHOW = {
 const show = (type, data) => type === "finished" ? finished() : SHOW[type]?.(data);
 const finished = () => { $("working").hidden = true; $("ask").hidden = false; setScene({ scan: false }); };
 const clearControls = () => document.querySelectorAll(".decide, .live").forEach((n) => n.remove());
+
+// A company with many branches. The page sends the steps already done and the server does the next one, so a refresh loses nothing.
+
+let companies = [], company = null; // the company on the model table
+const big = (n) => `Rs ${(n / 1e6).toLocaleString("en-US", { maximumFractionDigits: 1 })} million`;
+const KIND = { lost_customers: "Customers who left", discounts: "A losing discount", quiet_day: "A day too quiet" };
+const SAME = { lost_customers: (n) => `${n} regular customers stopped coming`, discounts: (n) => `${n} is losing money`, quiet_day: (n) => `${n}s are too quiet` };
+
+function drawCompanies() {
+  $("companies").replaceChildren(...companies.map((c) => {
+    const card = el("button", { type: "button", onclick: () => openCompany(c.company_id) }, text("b", c.title), text("span", big(c.sales_after), "figure"),
+      text("span", `${c.kind}, ${c.branches} branches`), text("span", `${c.sales_change_pct > 0 ? "+" : ""}${c.sales_change_pct}% in 4 weeks`));
+    card.dataset.id = c.company_id;
+    return card;
+  }));
+}
+
+async function openCompany(id) {
+  reset();
+  const mine = session;
+  try {
+    company = await api("/companies/" + id);
+  } catch (error) {
+    return showError(error.message);
+  }
+  if (mine !== session) return;
+  $("start").hidden = true;
+  history.replaceState(null, "", "#c-" + id);
+  Object.assign(loss, { month: Math.max(0, company.sales_before - company.sales_after), since: performance.now(), back: 0, won: null });
+  $("counter").hidden = !loss.month;
+  $("log").replaceChildren();
+  setScene({ view: "map", rain: false, ghosts: [], gate: "closed", flow: false, map: { id, title: company.title, branches: company.map, marks: {}, sweep: 0, pick: null } });
+  const go = el("button", { type: "button", className: "primary", textContent: `Check all ${company.branches} branches` });
+  const card = el("section", { className: "card company" }, text("h2", company.title), text("p", "An invented company with mock data.", "by"),
+    el("div", { className: "facts" }, ...[[big(company.sales_after), "sales in 4 weeks"], [`${company.sales_change_pct}%`, "change in sales"], [company.branches, "branches in 13 cities"], [company.sales_rows.toLocaleString("en-US"), "sales in the files"]]
+      .map(([n, what]) => el("p", {}, text("b", n), text("span", what)))),
+    text("p", "Each tower is one branch. Its height is its sales. Which one needs help first?"), el("div", { className: "actions" }, go));
+  go.onclick = () => { go.parentElement.remove(); scanCompany(); };
+  add(card);
+  ScrollTrigger.refresh();
+  $("story").scrollIntoView({ block: "start", behavior: PACE ? "smooth" : "auto" });
+  window.speak("network");
+}
+
+const mark = (list, state) => setScene({ map: { ...window.scene.map, marks: { ...window.scene.map.marks, ...Object.fromEntries(list.map((b) => [b.branch_id, state])) } } });
+const place = (b) => `${b.area}, ${b.city}`;
+const OFFICE = {
+  read_network(r) {
+    log(`${r.branches} branches read: ${r.falling} falling`, true);
+    return [`Sales ${big(r.sales_before)} to ${big(r.sales_after)}. Profit after goods ${big(r.profit_before)} to ${big(r.profit_after)}. ${r.falling} branches fell more than 5%.`, false];
+  },
+  test_shared_cause(r) {
+    mark(r.worst, "down");
+    log(r.shared ? "Cause: the whole company" : "Whole company theory: rejected", r.shared);
+    return [r.shared ? `${r.falling} of ${r.branches} branches are falling, so the cause is shared` : `The typical branch changed by ${r.typical_change_pct}%, so it is not the whole company. ${r.falling} branches lost ${big(r.lost_in_falling)}`, r.shared];
+  },
+  excuse_rain(r) {
+    mark(r.excused, "rain");
+    r.excused.forEach((b) => log(`${b.city}: only rain`));
+    return [r.excused.length ? `${r.excused.map((b) => `${place(b)} (${b.change_pct}%)`).join(" and ")}: rain explains it. No money for these` : "No branch can blame the rain", false];
+  },
+  map_leaks(r) {
+    log(`Leaking branches: ${r.branches}`, true);
+    return [`${r.branches} branches leak ${big(r.size)} every 4 weeks. ${r.kinds.map((k) => `${KIND[k.leak]}: ${k.branches}`).join(". ")}. ${r.healthy} are healthy`, true];
+  },
+  choose_branch(r) {
+    mark(r.ranking, "leak");
+    if (r.chosen) { setScene({ map: { ...window.scene.map, pick: { id: r.chosen.branch_id, lines: [rs(r.chosen.size), `leaking in ${r.chosen.area}`] } } }); log(`Go to: ${r.chosen.area}, ${r.chosen.city}`, true); }
+    return [r.chosen ? `${place(r.chosen)}: ${SAME[r.chosen.leak](r.chosen.detail)}. Just ${r.half_in} branches hold ${r.half_in_pct}% of the leak` : "No branch needs money", Boolean(r.chosen)];
+  },
+};
+
+async function scanCompany() {
+  const mine = session, id = company.company_id, done = [];
+  $("working").hidden = false;
+  setScene({ scan: true, map: { ...window.scene.map, sweep: 1 } });
+  let last = "";
+  const list = add(el("ol", { className: "steps" }));
+  try {
+    while (mine === session) {
+      const answer = await api(`/companies/${id}/step`, { done });
+      if (mine !== session) return;
+      if (answer.verdict) { officeVerdict(answer.verdict); break; }
+      const s = answer.step, [found, problem] = OFFICE[s.tool](s.result);
+      done.push(s.tool);
+      list.append(el("li", { className: problem ? "found" : "done" }, s.planner !== last ? text("p", "Steps chosen by: " + s.planner, "by") : null, text("h3", s.title), text("p", s.reason, "why"), text("p", found, "out")));
+      last = s.planner;
+      list.lastElementChild.scrollIntoView({ block: "nearest", behavior: PACE ? "smooth" : "auto" });
+      await new Promise((r) => setTimeout(r, PACE * 2.4));
+    }
+  } catch (error) {
+    if (mine === session) showError(error.message);
+  }
+  if (mine === session) { $("working").hidden = true; setScene({ scan: false }); }
+}
+
+function officeVerdict(v) {
+  const best = v.choice.chosen;
+  const card = el("section", { className: "card verdict" }, text("h2", v.headline), text("p", v.text),
+    bars(v.choice.ranking.map((b) => ({ label: place(b), value: b.size, grey: b.branch_id !== best?.branch_id }))), text("p", "Leak size every 4 weeks. Not all of it can be won back.", "by"), writer(v.written_by));
+  if (best) {
+    const go = el("button", { type: "button", className: "primary", textContent: `Visit ${best.area}, ${best.city}` });
+    go.onclick = () => visitBranch(best.branch_id, go);
+    card.append(el("div", { className: "actions" }, go));
+    window.speak("branch");
+  }
+  add(card);
+  card.scrollIntoView({ block: "nearest", behavior: PACE ? "smooth" : "auto" });
+}
+
+async function visitBranch(id, button) {
+  button.disabled = true;
+  try {
+    const b = await api("/businesses/" + id);
+    open(b);
+    $("start").scrollIntoView({ block: "start", behavior: PACE ? "smooth" : "auto" });
+    window.speak("look");
+  } catch (error) {
+    button.disabled = false;
+    showError(error.message);
+  }
+}
+
+// What worked in one branch is tested in the next, never copied blindly
+function moreBranches(card) {
+  const mine = session;
+  api(`/companies/${current.company}/after/${current.business_id}`).then((r) => {
+    if (mine !== session || !r.branches.length) return;
+    const box = el("div", { className: "more" }, text("h2", `${r.branches.length} more ${r.branches.length === 1 ? "branch has" : "branches have"} the same leak`),
+      text("p", `Together they leak ${big(r.size)} every 4 weeks. Test this offer there next. A branch can react differently, so I never copy it without a test.`), bars(r.branches.slice(0, 4).map((b) => ({ label: place(b), value: b.size }))));
+    const go = el("button", { type: "button", textContent: `Visit ${r.branches[0].area}, ${r.branches[0].city}` });
+    go.onclick = () => visitBranch(r.branches[0].branch_id, go);
+    box.append(el("div", { className: "actions" }, go));
+    card.append(box);
+  }).catch(() => {});
+}
 
 // One campaign for several shops that share a budget. The server does one step for each call, and the page shows it.
 
@@ -781,7 +980,7 @@ $("upload").onsubmit = async (event) => {
 function open(b) {
   reset();
   fixedBefore = new Set();
-  history.replaceState(null, "", b.is_sample ? location.pathname : "#b-" + b.business_id);
+  history.replaceState(null, "", b.is_sample && !b.company ? location.pathname : "#b-" + b.business_id);
   drawBusiness(b);
   toStory();
   ScrollTrigger.refresh();
@@ -794,7 +993,7 @@ function toStory(smooth = true) {
 $("begin").onclick = (e) => { e.preventDefault(); toStory(); };
 
 function drawTabs() {
-  const shown = businesses.filter((b) => b.is_sample).concat(businesses.filter((b) => !b.is_sample).slice(-1));
+  const shown = businesses.filter((b) => b.is_sample && !b.company).concat(businesses.filter((b) => !b.is_sample).slice(-1));
   $("tabs").replaceChildren(...shown.map((b) => {
     const tab = el("button", { type: "button", textContent: b.title, onclick: () => open(b) });
     tab.dataset.id = b.business_id;
@@ -812,12 +1011,13 @@ window.flight = { into: 0, out: 0 }; // how far the camera has flown into the sh
 let loaded = false;
 async function load() {
   try {
-    businesses = await api("/businesses");
+    [businesses, companies] = await Promise.all([api("/businesses"), api("/companies")]);
   } catch (error) {
     loaded = true;
     return showError("The app could not load. Please refresh the page.");
   }
   drawTabs();
+  drawCompanies();
   drawBusiness(businesses.find((b) => b.business_id === "restaurant") || businesses[0]);
   tick();
   loaded = true;
@@ -831,7 +1031,9 @@ async function load() {
       await showTogether(state, 0);
       toStory(false);
       workTogether(state);
-    } else if (/^b-[0-9a-f]{32}$/.test(saved)) {
+    } else if (companies.some((c) => saved === "c-" + c.company_id)) {
+      await openCompany(saved.slice(2));
+    } else if (/^b-([0-9a-f]{32}|[a-z]+-\d\d)$/.test(saved)) {
       businesses.push(await api("/businesses/" + saved.slice(2)));
       drawTabs();
       open(businesses.at(-1));
@@ -871,7 +1073,7 @@ for (const part of ["#choose", "#start"]) {
 // Loading screen: counts up while the data and the world get ready, and never holds the page for more than 9 seconds
 
 const started = performance.now();
-let count = 0;
+let count = 0, entered = false;
 document.addEventListener("world", () => ScrollTrigger.refresh());
 (function loading() {
   const late = performance.now() - started > 9000;
@@ -880,6 +1082,17 @@ document.addEventListener("world", () => ScrollTrigger.refresh());
   $("percent").textContent = String(Math.floor(count)).padStart(3, "0");
   $("loader").style.setProperty("--done", count / 100);
   if (count < 100) return setTimeout(loading, 16);
+  // Browsers allow sound only after a click, so the visitor chooses at the door. A saved page opens at once.
+  if (!window.calm && !location.hash && !window.slowTest && !entered) {
+    if ($("enter").hidden) {
+      $("enter").hidden = false;
+      const go = (on) => { entered = true; if (on) setSound(true); loading(); };
+      $("with-sound").onclick = () => go(true);
+      $("no-sound").onclick = () => go(false);
+      $("with-sound").focus({ preventScroll: true });
+    }
+    return;
+  }
   document.body.classList.add("ready");
   loss.since = performance.now();
   moved();

@@ -8,6 +8,9 @@ LIMITS_SQL = ("SELECT budget, max_discount_pct, min_margin_pct, cost_pct, gift_n
               "FROM limits WHERE business_id = ?")
 
 
+BRANCH = -1  # the position of a branch of a mock company. It is not in the list of sample businesses
+
+
 def _rows(sql: str, *args) -> list[dict]:
     with tx(write=False) as db:
         return db.all(sql, *args)
@@ -44,8 +47,10 @@ def weather(business_id: str) -> dict[str, bool | None]:
 
 def save_business(db: Database, business_id: str, title: str, position: int, limits: dict, rows: list[tuple],
                   weather: dict) -> None:
-    """`rows` are (day, customer, amount paid, offer name or None, discount). Position 0 means uploaded."""
-    db.run("INSERT INTO businesses (business_id, title, is_sample, position, created_at) VALUES (?,?,?,?,?)", business_id, title, int(position > 0), position, time.time())
+    """`rows` are (day, customer, amount paid, offer name or None, discount). Position 0 means uploaded.
+    `is_sample` is 0 for uploads, 1 for the sample shops and 2 for a branch of a mock company."""
+    db.run("INSERT INTO businesses (business_id, title, is_sample, position, created_at) VALUES (?,?,?,?,?)", business_id, title,
+           1 if position > 0 else 2 if position == BRANCH else 0, position, time.time())
     db.run("INSERT INTO limits VALUES (?,?,?,?,?,?,?)", business_id, limits["budget"], limits["max_discount_pct"],
            limits["min_margin_pct"], limits["cost_pct"], limits["gift_name"], limits["gift_cost"])
     _add_sales(db, business_id, rows, weather, 1)

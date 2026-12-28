@@ -118,5 +118,5 @@ def test_weather(book: Book) -> dict:
     guilty = 100 * rain_part >= MIN_SHARE_PCT * drop and rain_part >= MIN_RATIO * other
     return result | {
         "verdict": "GUILTY" if guilty else "CLEARED", "drop_per_day": round(drop), "drop_pct": round(100 * drop / before, 1),
-        "rain_part": round(rain_part), "rain_pct": round(100 * rain_part / drop, 1),
+        "rain_part": round(rain_part), "rain_pct": round(100 * rain_part / drop, 1) + 0.0,  # never minus zero
     }

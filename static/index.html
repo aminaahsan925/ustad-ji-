@@ -12,7 +12,8 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div id="loader" role="status" aria-label="Loading"><img src="brand/emblem.svg" alt="" width="650" height="580"><p id="percent" aria-hidden="true">000</p><i></i></div>
+  <div id="loader" role="status" aria-label="Loading"><img src="brand/emblem.svg" alt="" width="650" height="580"><p id="percent" aria-hidden="true">000</p><i></i>
+    <div id="enter" hidden><button type="button" class="primary" id="with-sound">Enter with sound</button><button type="button" class="link" id="no-sound">Enter without sound</button></div></div>
   <div class="hud">
     <img class="brand" src="brand/logo.svg" alt="Ustad Ji" width="1015" height="236">
     <div id="counter" hidden>
@@ -21,7 +22,7 @@
       <p id="lost-now"></p>
       <canvas id="pulse" width="440" height="72" aria-hidden="true"></canvas>
     </div>
-    <button type="button" id="motion">Pause animation</button>
+    <div class="switches"><button type="button" id="sound" aria-pressed="false">Sound on</button><button type="button" id="motion">Pause</button></div>
   </div>
   <div class="room" aria-hidden="true"><ol id="log"></ol><p id="coords"></p></div>
   <div id="stage" role="img" aria-label="A bazaar lane at night with one shop still open. The word SALES stands in the street and falls over when sales are down. Behind it are the shop's sales, its lost customers frozen in ice, and a gate that only the owner can open.">
@@ -37,7 +38,10 @@
 
   <main class="wrap">
     <section id="choose">
-      <h2>Whose sales fell?</h2>
+      <h2>Try him on a big business</h2>
+      <p class="source">Four invented companies with mock data</p>
+      <div id="companies"></div>
+      <h2 class="small">Or a single shop</h2>
       <p class="source" id="source">Mock data only</p>
       <nav id="tabs" aria-label="Choose a business"></nav>
       <div class="together">

@@ -14,6 +14,11 @@ class StartRun(Body):
     suspect: Literal["weather", "competitor", "lost_customers", "discounts", "quiet_day"] = "weather"
 
 
+class OfficeStep(Body):
+    done: list[Literal["read_network", "test_shared_cause", "excuse_rain", "map_leaks", "choose_branch"]] = \
+        Field(max_length=5, examples=[["read_network"]])
+
+
 class Refuse(Body):
     text: str = Field(min_length=1, max_length=200, examples=["15% se zyada nahi, budget 40 hazar"])
 

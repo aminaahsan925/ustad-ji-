@@ -94,7 +94,17 @@ def bazaar():
     return state["engine"]
 
 
-checks = [("The brief: three shops share Rs 50,000, the salon refuses, the budget is cut", bazaar)] * 3 + [("Bakery: the whole journey through three leaks", journey)] + [("Restaurant: rain cleared, offer refused, repaired, tried and narrowed",
+def head_office():
+    done = []
+    while "verdict" not in (answer := call("/companies/lazzat/step", {"done": done})):
+        done.append(answer["step"]["tool"])
+    best = answer["verdict"]["choice"]["chosen"]
+    expect(best["branch_id"] == "lazzat-02", "went to the wrong branch")
+    expect(call("/businesses/" + best["branch_id"])["change_pct"] < -10, "the branch file is wrong")
+    return "gemini" if answer["verdict"]["written_by"] == "Gemini" else "rules"
+
+
+checks = [("Head office: 24 branches checked, the worst one found", head_office), ("The brief: three shops share Rs 50,000, the salon refuses, the budget is cut", bazaar)] * 3 + [("Bakery: the whole journey through three leaks", journey)] + [("Restaurant: rain cleared, offer refused, repaired, tried and narrowed",
            story("restaurant", "lost_customers", "15% se zyada nahi, budget 40 hazar", "NARROW"))] * 5 + [
     ("Salon: the agent stops its own failed offer", story("salon", "quiet_day", None, "STOP")),
     ("Clothing shop: a smaller discount earns more", story("clothing", "discounts", None, "KEEP")),

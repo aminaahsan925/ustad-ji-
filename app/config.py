@@ -23,9 +23,11 @@ class Settings:
     sqlite_path: Path = _path("SQLITE_PATH", Path(tempfile.gettempdir()) / "izafa_v4.db")
     project: str = os.getenv("GOOGLE_CLOUD_PROJECT", "")
     location: str = os.getenv("GOOGLE_CLOUD_LOCATION", "global")
-    gemini_model: str = os.getenv("GEMINI_MODEL", "")
+    gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")  # from AI Studio. Not needed with a Google Cloud project
+    gemini_model: str = os.getenv("GEMINI_MODEL", "") or "gemini-3.8-flash"
     gemini_timeout_ms: int = _int("GEMINI_TIMEOUT_MS", 20_000)
     gemini_runs_per_day: int = _int("GEMINI_RUNS_PER_DAY", 200)
+    gemini_office_steps_per_day: int = _int("GEMINI_OFFICE_STEPS_PER_DAY", 600)  # all visitors together
     runs_per_visitor_hour: int = _int("RUNS_PER_VISITOR_HOUR", 60)
     max_refusals: int = 5
     lease_seconds: int = 120  # longer than the slowest single piece of agent work
@@ -37,7 +39,7 @@ class Settings:
 
     @property
     def gemini_ready(self) -> bool:
-        return bool(self.project and self.gemini_model)
+        return bool(self.project or self.gemini_api_key)
 
 
 settings = Settings()

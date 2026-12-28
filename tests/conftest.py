@@ -19,11 +19,11 @@ def storage(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "database_url", POSTGRES)
     monkeypatch.setattr(settings, "sqlite_path", tmp_path / "test.db")
     monkeypatch.setattr(settings, "project", "")
-    monkeypatch.setattr(settings, "gemini_model", "")
+    monkeypatch.setattr(settings, "gemini_api_key", "")
     if POSTGRES:
         with db.tx() as connection:
             connection.run("DROP TABLE IF EXISTS businesses, limits, sales, days, journeys, lessons, runs, steps, plans, events, trial, "
-                           "outcomes, bazaars CASCADE")
+                           "outcomes, bazaars, office_steps CASCADE")
     prepare()
     yield
     db.close()

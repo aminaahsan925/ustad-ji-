@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.agent.campaign import Refused
+from app.agent.head_office import Unknown
 from app.agent.runner import Conflict, NotUnderstood, TooMany
 from app.api.routes import router
 from app.config import ROOT, settings
@@ -53,6 +54,7 @@ def _problem(status: int):
 app.add_exception_handler(Conflict, _problem(409))
 app.add_exception_handler(Refused, _problem(409))
 app.add_exception_handler(NotUnderstood, _problem(422))
+app.add_exception_handler(Unknown, _problem(422))
 app.add_exception_handler(TooMany, _problem(429))
 app.include_router(router)
 app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")
