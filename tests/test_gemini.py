@@ -21,6 +21,8 @@ class FakeGemini:
 
     def generate_content(self, model, contents, config):
         self.calls += 1
+        if "text" in config.get("response_json_schema", {}).get("properties", {}):
+            return SimpleNamespace(text=json.dumps({"text": self.text}), function_calls=None)
         if "response_json_schema" in config:
             return SimpleNamespace(text=json.dumps(self.reading))
         if "tools" not in config:

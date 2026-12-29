@@ -111,7 +111,7 @@ def verdict(chain: str, known: dict[str, dict], gemini: GeminiPlanner | None) ->
     if gemini:
         try:
             required = ("branch", "leak", "leaking")
-            draft = gemini.write("Explain to the head office which branch to visit first and why." + words.must_use(required), facts)
+            draft = gemini.write("Explain to the head office which branch to visit first and why." + words.keep_to(template) + words.must_use(required), facts)
             if words.usable(draft, facts, required):
                 template, by = draft, "Gemini"
         except PlannerError:

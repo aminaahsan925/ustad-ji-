@@ -198,7 +198,7 @@ class Runner:
         """Use Gemini's wording if it passes every check, otherwise the built-in wording."""
         if run["engine"] == "gemini":
             try:
-                draft = self._planner(run).write(task + words.must_use(required), facts)
+                draft = self._planner(run).write(task + words.keep_to(template) + words.must_use(required), facts)
                 if words.usable(draft, facts, required):
                     return {"explanation": words.fill(draft, facts), "written_by": "Gemini"}
                 log.warning("run=%s wording rejected", run["run_id"])

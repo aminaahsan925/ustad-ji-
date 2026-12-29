@@ -34,6 +34,10 @@ def fill(template: str, facts: dict[str, str]) -> str:
     return _PLACEHOLDER.sub(lambda m: facts[m.group(1)], template)
 
 
+def keep_to(template: str) -> str:
+    return f" Reword only this, and add no cause, time or detail that is not in it: {template}"
+
+
 def must_use(required: tuple[str, ...]) -> str:
     return " You must use each of these placeholders: " + ", ".join("{{" + r + "}}" for r in required) + "." if required else ""
 
