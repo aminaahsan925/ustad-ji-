@@ -116,30 +116,6 @@ Open http://localhost:8000. API docs are at http://localhost:8000/docs.
 
 No key or internet is needed: without Gemini, a rule-based planner runs the same tools and the page says so.
 
-## Test results
-
-- **Automated tests:** 390 of 390 pass.
-- **Test scenarios, local copy, rule-based planner (no Gemini), 29 December 2026:** 18 of 18 runs pass. Some scenarios ran more than once.
-- **Live on Cloud Run with Gemini:** the same check was watched for 15 of its 18 runs. All 15 passed, one of them after Gemini did not answer and the fixed rules took over. The last 3 results were not recorded.
-
-| Scenario | Result (local) |
-|---|---|
-| Questions in the owner's own words, and an honest I can't | Pass |
-| Head office: 24 branches checked, the worst one found | Pass |
-| The brief: three shops share Rs 50,000, the salon refuses, the budget is cut | Pass |
-| Bakery: the whole journey through three leaks | Pass |
-| Restaurant: rain cleared, offer refused, repaired, tried and narrowed | Pass |
-| Salon: the agent stops its own failed offer | Pass |
-| Clothing shop: a smaller discount earns more | Pass |
-| Tea house: rain is guilty, so no money is spent | Pass |
-
-**What failed along the way:**
-
-- Gemini first answered too slowly and some of its wording was rejected, so the built-in wording was shown. Fixed by lowering its thinking level and allowing 12 seconds.
-- "Which branch needs help first?" was refused by mistake. Fixed.
-- An "about to leave" customer warning was wrong on past data, so it was removed.
-- By design, the agent's own offer can fail: 20% off on the bakery's quiet Mondays lost Rs 5,710 in the simulated trial, and the agent stopped it.
-
 ## Test it
 
 ```
