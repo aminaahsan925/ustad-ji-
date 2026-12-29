@@ -19,7 +19,7 @@ from app.agent.tools import LEAK_NAMES, PHASES, TOOLS, Context, ToolError, allow
 from app.config import settings
 from app.data import repository as repo
 from app.data.db import tx
-from app.domain import economics, guardian, playbook, refusal
+from app.domain import economics, futures, guardian, playbook, refusal
 from app.domain.economics import Plan
 
 log = logging.getLogger("izafa.runner")
@@ -361,6 +361,19 @@ class Runner:
                 "plan_version": version, "headline": headline, "summary": summary, "checks": review["checks"], "by_owner": True,
                 "status": "AWAITING_APPROVAL", "explanation": words.fill(template, facts), "written_by": "Template"})
             return out | {"plan_version": version}
+
+    def rehearse(self, run_id: str) -> dict:
+        """What the current offer does in 1,000 possible fortnights. It reads only the owner's sales and changes nothing."""
+        with tx(write=False) as db:
+            run = store.get_run(db, run_id)
+            results = run["carried"] | {s["tool"]: s["result"] for s in store.steps(db, run_id) if s["result"] is not None}
+            plan = next((p for p in reversed(store.plans(db, run_id)) if p["state"] in ("proposed", "approved")), None)
+        if plan is None:
+            raise Conflict("There is no offer to rehearse yet.")
+        ctx = Context(run["business_id"], run["limits"], run["status"], results=results, cycle=run["cycle"])
+        leak = ctx.target["leak"]
+        return futures.rehearse(run["business_id"], Plan(**plan["plan"]), ctx.book, leak["customers"], run["limits"],
+                                leak.get("discount_pct", 0))
 
     def approve(self, run_id: str, version: int) -> dict:
         """Runs every check again inside the same transaction that saves the approval and creates the codes."""

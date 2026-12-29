@@ -47,6 +47,15 @@
         <li><b>Finds the leak.</b> Lost customers, a bad discount, a quiet day, or just rain.</li>
         <li><b>Fixes it with you.</b> You approve an offer. He tests it and tells you the truth.</li>
       </ol>
+      <h2 class="small">His powers</h2>
+      <ul class="powers">
+        <li><b>⏳ Time machine</b>Replays your past weeks and shows when he would have caught the problem.</li>
+        <li><b>🎲 1,000 futures</b>Rehearses an offer 1,000 times before you spend a rupee.</li>
+        <li><b>📷 Khata scan</b>Reads a photo of your handwritten register.</li>
+        <li><b>🛡️ Margin Guardian</b>Blocks any offer that breaks your limits, even his own.</li>
+        <li><b>⚖️ Honest proof</b>Holds some customers back, so you see what the offer really earned.</li>
+        <li><b>🎤 Your language</b>Ask by voice in Urdu or English. He writes the customer message too.</li>
+      </ul>
       <h2 class="small">Try him on a big business</h2>
       <p class="source">Four invented companies with mock data</p>
       <div id="companies"></div>
@@ -69,7 +78,13 @@
       <p><a href="/api/example.csv" download="example_sales.csv">Download an example file</a> from the mock clothing shop.</p>
       <div class="fields">
         <label class="wide">Business name <input name="name" required minlength="2" maxlength="40" value="My shop"></label>
-        <label class="wide">Sales file (CSV) <input name="file" type="file" accept=".csv,text/csv" required></label>
+        <label class="wide">Sales file (CSV) <input name="file" type="file" accept=".csv,text/csv"></label>
+        <div class="wide khata">
+          <label>No computer? Photograph your paper khata <input id="khata" type="file" accept="image/*"></label>
+          <button type="button" id="sample-page" class="link">Try it with a sample page</button>
+          <p class="by">Gemini reads the page and you check every row. The photo goes to Google Gemini and is not stored here. You can add several pages.</p>
+          <div id="page"></div>
+        </div>
         <label>Offer budget (Rs) <input name="budget" type="number" min="1000" required value="180000"></label>
         <label>Highest discount % <input name="max_discount_pct" type="number" min="5" max="50" required value="25"></label>
         <label>Lowest margin % <input name="min_margin_pct" type="number" min="0" max="80" required value="25"></label>

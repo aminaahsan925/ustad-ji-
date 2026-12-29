@@ -3,6 +3,7 @@
 import hashlib
 import json
 import uuid
+from datetime import datetime
 from typing import Literal
 
 import anyio
@@ -11,14 +12,15 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 
 from app import schemas
-from app.agent import advisor, campaign, head_office, messages, report, store
+from app.agent import advisor, campaign, head_office, khata, messages, report, store
 from app.agent.bazaar import Bazaar, checklist, load as load_bazaar
+from app.agent.planners import PlannerError
 from app.agent.questions import answer
 from app.agent.runner import WORKING, Runner, TooMany
 from app.config import settings
 from app.data import books, chains, importer, repository as repo
 from app.data.db import is_postgres, tx
-from app.domain import network
+from app.domain import network, time_machine
 from app.domain.overview import week_of
 from app.domain.segments import frozen
 
@@ -89,6 +91,29 @@ def lost_customers(business_id: str) -> list[dict]:
         raise HTTPException(404, "Business not found. Uploads are deleted after 7 days.")
     book = books.get(business_id, repo.limits(business_id))
     return frozen(book, book.customers())
+
+
+@router.get("/businesses/{business_id}/time-machine")
+def look_back(business_id: str, leak: Literal["lost_customers", "discounts", "quiet_day"]) -> dict:
+    """When the agent would have caught this leak, seeing only the sales up to each past week."""
+    chains.ensure(business_id)
+    if repo.get_business(business_id) is None:
+        raise HTTPException(404, "Business not found. Uploads are deleted after 7 days.")
+    return time_machine.replay(books.get(business_id, repo.limits(business_id)), leak)
+
+
+@router.post("/khata")
+def read_khata(body: schemas.Khata, request: Request) -> dict:
+    """Sales rows from a photo of a paper register, for the owner to check. The photo is not stored."""
+    gemini = runner.for_question(_visitor(request))
+    if gemini is None:
+        raise HTTPException(503, "Reading a photo needs Gemini, and it is off right now. You can type the sales or use a CSV file.")
+    try:
+        return khata.read(body.image, gemini, datetime.now(campaign.PAKISTAN).date())
+    except khata.BadPhoto as error:
+        raise HTTPException(422, str(error)) from None
+    except PlannerError:
+        raise HTTPException(503, "Gemini could not read the photo just now. Please try again.") from None
 
 
 @router.post("/businesses", status_code=201)
@@ -282,6 +307,13 @@ def propose_own_offer(run_id: str, body: schemas.OwnOffer) -> dict:
     """Puts the owner's own offer on the table in place of the agent's. It still needs his approval."""
     _run_or_404(run_id)
     return runner.own_offer(run_id, body.discount_pct, body.min_bill, body.gift, propose=True)
+
+
+@router.get("/runs/{run_id}/futures")
+def rehearse(run_id: str) -> dict:
+    """The offer on the table in 1,000 possible fortnights. A rehearsal, not a forecast."""
+    _run_or_404(run_id)
+    return runner.rehearse(run_id)
 
 
 @router.post("/runs/{run_id}/approve")

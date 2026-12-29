@@ -217,6 +217,9 @@ real extra profit          = profit from people offered - expected without the o
 
 ## The owner's tools
 
+- **Time machine.** Looks again at the end of every past week with only the sales up to that day, and shows when the leak would have been caught. An early alarm about lost customers counts only if at least 80% of the people named really stayed away.
+- **1,000 futures.** Rehearses the offer before approval. Bills and usual visits come from the owner's sales. The extra customers are unknown, so each future draws a different number, from none to 30 in 100. It never reads the simulator's hidden chances. It is a rehearsal, not a forecast.
+- **Khata scan.** Gemini reads a photo of a paper register into rows. Code checks every row, doubtful ones are marked, and the owner confirms. Names become codes in the browser. The photo is not stored. It needs Gemini.
 - **Try your own offer.** Sliders for discount and smallest bill, checked by Margin Guardian as they move. An offer that breaks a rule cannot be used.
 - **Message for your customers.** In Roman Urdu or English. It must state every condition. Wording with its own numbers, false urgency or links is rejected. The app never sends it.
 - **Ask by voice.** In Urdu or English, in browsers that support speech recognition. The browser's own speech service turns it into text; this app never receives the recording. Questions in Urdu script work by typing too.
@@ -237,6 +240,9 @@ real extra profit          = profit from people offered - expected without the o
 | POST | `/api/runs/{id}/approve` | `{"plan_version": 3}` |
 | POST | `/api/runs/{id}/next` | Judges on newer real sales, or simulates two weeks |
 | POST | `/api/runs/{id}/continue` | Moves to the next leak |
+| GET | `/api/businesses/{id}/time-machine?leak=lost_customers` | When the leak would have been caught |
+| POST | `/api/khata` | `{"image": "<base64 photo>"}`. Rows for the owner to check |
+| GET | `/api/runs/{id}/futures` | The current offer in 1,000 possible fortnights |
 | POST | `/api/runs/{id}/try` | `{"discount_pct": 15, "min_bill": 1200, "gift": false}`. Checks the owner's own offer, saves nothing |
 | POST | `/api/runs/{id}/own` | The same body. Replaces the agent's offer if every check passes. It still needs approval |
 | GET | `/api/runs/{id}/message?language=roman` | A message to copy, `roman` or `english`. Nothing is sent |

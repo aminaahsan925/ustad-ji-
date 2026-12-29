@@ -405,7 +405,7 @@ const SHOW = {
     if (line) window.speak(line);
     add(el("section", { className: "card verdict" }, text("h2", d.headline), d.guess ? text("p", d.guess.text) : null, text("p", d.explanation),
       sized.length ? bars(sized.map((x) => ({ label: x.name, value: x.size }))) : null,
-      sized.length ? text("p", "Leak size every 4 weeks. Not all of it can be won back.", "by") : null, writer(d.written_by)));
+      sized.length ? text("p", "Leak size every 4 weeks. Not all of it can be won back.", "by") : null, writer(d.written_by), d.chosen ? timeMachine(d.chosen) : null));
   },
   blocked(d) {
     setScene({ gate: "closed" });
@@ -427,7 +427,7 @@ const SHOW = {
     const card = el("section", { className: "card gate" }, text("h2", d.headline), text("p", d.explanation),
       el("ul", { className: "checks" }, ...d.checks.filter((c) => c.id !== "unchanged").map((c) => el("li", {},
         text("span", c.passed ? "✓" : "✗", c.passed ? "good" : "bad"), text("span", `${c.rule}: ${c.actual}`)))),
-      d.by_owner ? text("p", "Your own offer. It passed every check.", "by") : writer(d.written_by), d.summary.discount_pct ? ownOffer(d.summary) : "", el("div", { className: "decide" }, text("p", "The gate is locked. Nothing starts until you approve.", "locked"), el("div", { className: "actions" }, approve), refuse));
+      d.by_owner ? text("p", "Your own offer. It passed every check.", "by") : writer(d.written_by), rehearsal(), d.summary.discount_pct ? ownOffer(d.summary) : "", el("div", { className: "decide" }, text("p", "The gate is locked. Nothing starts until you approve.", "locked"), el("div", { className: "actions" }, approve), refuse));
     add(card);
   },
   no_offer(d) { add(el("section", { className: "card" }, text("p", d.text))); },
@@ -496,7 +496,7 @@ const SHOW = {
 };
 const show = (type, data) => type === "finished" ? finished() : SHOW[type]?.(data);
 const finished = () => { $("working").hidden = true; openAsk(["Agar 30% discount doon to?", "Mere best gahak kaun hain?", "Which day is weakest?"]); setScene({ scan: false }); };
-const clearControls = () => document.querySelectorAll(".decide, .own, .live").forEach((n) => n.remove());
+const clearControls = () => document.querySelectorAll(".decide, .own, .live, .rehearse:not(.ran)").forEach((n) => n.remove());
 
 // A company with many branches. The page sends the steps already done and the server does the next one, so a refresh loses nothing.
 
@@ -883,6 +883,120 @@ async function decide(card, action, body) {
   }
 }
 
+// Time machine: the agent looks again at the end of every past week and sees only the sales up to that day
+
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const pause = (ms) => new Promise((go) => setTimeout(go, still ? 0 : ms));
+
+function timeMachine(leak) {
+  const box = el("div", { className: "machine" }), id = current.business_id;
+  const go = el("button", { type: "button", className: "power", textContent: "⏳ Go back in time: when would I have caught this?" });
+  go.onclick = async () => {
+    go.disabled = true;
+    let t;
+    try { t = await api(`/businesses/${id}/time-machine?leak=${leak}`); } catch (error) { go.disabled = false; return showError(error.message); }
+    const top = Math.max(...t.sales.map((w) => w.sales)), says = text("p", "Going back to the first week ...", "finding"), cost = text("strong", "", "waited");
+    says.setAttribute("role", "status");
+    const columns = t.sales.map((w, i) => {
+      const bar = el("i"), c = el("li", {}, bar, text("span", shortDay(w.start)));
+      bar.style.height = (96 * w.sales) / top + "px";
+      c.title = `Week ${i + 1}: ${rs(w.sales)}`;
+      return c;
+    });
+    go.remove();
+    box.append(text("h3", "Time machine"), el("ol", { className: "past" }, ...columns), says, cost);
+    for (const [i, c] of columns.entries()) {
+      await pause(620);
+      const week = i + 1, look = t.looks.find((x) => x.week === week), caught = t.caught && week === t.caught.week;
+      c.className = caught ? "caught" : t.caught && week > t.caught.week ? "late" : "seen";
+      if (caught) {
+        says.textContent = `Caught at the end of week ${week}, on ${shortDay(look.day)}.` + (look.stayed_away_pct ? ` ${look.stayed_away_pct}% of the people I would have named never came back.` : "");
+        says.className = "finding good";
+        await pause(900);
+      } else if (!t.caught || week < t.caught.week) {
+        says.textContent = !look ? `Week ${week}: too early, I need 4 weeks of sales.` : look.size && look.stayed_away_pct !== null ? `Week ${week}: a false alarm. Only ${look.stayed_away_pct}% of these customers really stayed away.` : look.size ? `Week ${week}: a first sign, but it did not last.` : `Week ${week}: nothing to worry about yet.`;
+      }
+    }
+    if (t.weeks_lost) {
+      const from = performance.now(), tick = (now) => {
+        const p = still ? 1 : Math.min(1, (now - from) / 1100);
+        cost.textContent = rs(Math.round(t.cost_of_waiting * (1 - (1 - p) ** 3)));
+        if (p < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      box.append(text("p", `leaked in the ${t.weeks_lost === 1 ? "week" : t.weeks_lost + " weeks"} after I would have told you.`), text("p", "I saw only the sales up to each week. This is the size of the leak, and not all of it could have been saved.", "by"));
+    } else box.append(text("p", "This leak is new. You asked in time.", "by"));
+  };
+  box.append(go);
+  return box;
+}
+
+// 1,000 futures: the offer is rehearsed before it is approved
+
+function rehearsal() {
+  const box = el("div", { className: "machine rehearse" }), id = runId;
+  const go = el("button", { type: "button", className: "power", textContent: "🎲 Rehearse this offer in 1,000 futures" });
+  go.onclick = async () => {
+    go.disabled = true;
+    let f;
+    try { f = await api(`/runs/${id}/futures`); } catch (error) { go.disabled = false; return showError(error.message); }
+    box.classList.add("ran");
+    const canvas = el("canvas", { className: "futures" }), count = text("strong", "0", f.win_pct >= 50 ? "good" : "bad");
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", `${f.win_pct} of 100 futures make money. The middle one changes profit by ${rs(f.middle)}.`);
+    go.remove();
+    box.append(text("h3", "1,000 futures"), canvas, el("div", { className: "scale" }, text("span", "Loses money"), text("span", "Makes money")));
+    await drop(canvas, f.outcomes);
+    count.textContent = `${f.win_pct} in 100`;
+    const fact = (name, value) => el("div", {}, text("span", name), text("b", rs(value), value > 0 ? "good" : "bad"));
+    const need = f.kind === "keep"
+      ? f.old_loses ? "The old deal loses money on every sale, so almost any change is better." : `It breaks even if ${f.break_even} of about ${f.anyway} buyers stop coming.`
+      : f.break_even === null ? "Every sale with this offer loses money, so it can never pay for itself."
+        : f.break_even > f.people ? "Even if everybody came, it would not pay for itself."
+          : `It pays for itself if ${f.break_even} extra customers come, out of ${f.people}.`;
+    box.append(el("div", { className: "odds" }, count, text("span", "futures make extra profit in two weeks")),
+      el("div", { className: "three" }, fact("Bad luck", f.bad), fact("In the middle", f.middle), fact("Good luck", f.good)), text("p", need, "need"),
+      f.win_pct < 50 ? text("p", "I would not bet much on this one. That is why it is a small test with people held back, and why I stop it if it fails.") : "",
+      text("p", (f.kind === "keep" ? `Not a forecast. Nobody knows how many buyers a smaller discount loses, so I tried everything from none to ${f.assumes.most_extra_pct} in 100.`
+        : `Not a forecast. Nobody knows how many extra people will come, so I tried everything from none to ${f.assumes.most_extra_pct} in 100.`)
+        + (f.assumes.lost_come_back_pct ? ` I also assumed up to ${f.assumes.lost_come_back_pct} in 100 would return without any offer.` : " Usual visits and bills come from your own sales."), "by"));
+  };
+  box.append(go);
+  return box;
+}
+
+// Every dot is one future. They fall to the left if they lose money and to the right if they make it.
+function drop(canvas, outcomes) {
+  const w = canvas.clientWidth || 320, h = 190, dpr = Math.min(2, devicePixelRatio || 1), c = canvas.getContext("2d");
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  c.scale(dpr, dpr);
+  const far = Math.max(1, ...outcomes.map(Math.abs)), bins = Math.max(20, Math.floor(w / 9) & ~1), size = w / bins, piles = new Array(bins).fill(0);
+  const dots = outcomes.map((o, i) => ({ o, bin: Math.max(0, Math.min(bins - 1, o > 0 ? bins / 2 + Math.floor((o / far) * (bins / 2 - .01)) : bins / 2 - 1 - Math.floor((-o / far) * (bins / 2 - .01)))), at: ((i * 619) % 1000) * 1.5 }));
+  dots.sort((a, b) => a.at - b.at).forEach((d) => { d.level = piles[d.bin]++; });
+  const step = Math.min(size, (h - 24) / Math.max(...piles)), r = Math.max(1, Math.min(size, step * 1.6) * .42);
+  const paint = (t) => {
+    c.clearRect(0, 0, w, h);
+    c.fillStyle = "#cfccc2";
+    c.fillRect(w / 2 - .5, 0, 1, h);
+    for (const d of dots) {
+      const p = Math.min(1, (t - d.at) / 520);
+      if (p <= 0) continue;
+      const x = (d.bin + .5) * size, floor = h - r - 1 - d.level * step;
+      c.fillStyle = d.o > 0 ? "#1d7a4c" : "#7d2a18";
+      c.beginPath();
+      c.arc(w / 2 + (x - w / 2) * Math.min(1, p * 1.4), -6 + (floor + 6) * p * p, r, 0, 7);
+      c.fill();
+    }
+  };
+  return new Promise((done) => {
+    if (still) { paint(1e9); return done(); }
+    const from = performance.now(), frame = (now) => { paint(now - from); now - from < 2100 ? requestAnimationFrame(frame) : done(); };
+    requestAnimationFrame(frame);
+    setTimeout(() => { paint(1e9); done(); }, 4000); // a hidden tab draws no frames
+  });
+}
+
 // The owner's own offer, checked while he moves the sliders
 
 function ownOffer(s) {
@@ -1093,11 +1207,15 @@ $("upload").onsubmit = async (event) => {
   event.preventDefault();
   const form = event.target, button = form.querySelector(".primary");
   const { file, ...rest } = Object.fromEntries(new FormData(form));
+  for (const name of ["date", "customer", "amount", "offer", "discount"]) delete rest[name]; // khata rows travel in the CSV
   for (const key of Object.keys(rest)) if (form.elements[key].type === "number") rest[key] = Number(rest[key]);
   button.disabled = true;
   $("problems").hidden = true;
   try {
-    const b = await api("/businesses", { ...rest, csv: await file.text() });
+    const pages = pageRows(), typed = file.size ? await file.text() : "";
+    if (!pages.length && !typed) throw new Error("Choose a sales file, or photograph your khata.");
+    const b = await api("/businesses", { ...rest, csv: addPages(typed, pages) });
+    $("page").replaceChildren();
     businesses.push(b);
     drawTabs();
     open(b);
@@ -1107,6 +1225,69 @@ $("upload").onsubmit = async (event) => {
   }
   button.disabled = false;
 };
+
+// A photo of a paper register. Gemini reads it, the owner checks it, and names become codes before anything is saved.
+
+const cell = (value) => `"${String(value).replace(/"/g, '""')}"`;
+function codeFor(name) {
+  const clean = name.trim().toLowerCase().replace(/\s+/g, " ");
+  if (/^[a-z]{0,3}[-#]?\d{1,6}$/.test(clean)) return name.trim().toUpperCase().replace("#", "");
+  let h = 2166136261;
+  for (const ch of clean) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
+  return "K-" + (h >>> 0).toString(36).toUpperCase();
+}
+const pageRows = () => [...document.querySelectorAll("#page tbody tr")].map((tr) => Object.fromEntries([...tr.querySelectorAll("input")].map((i) => [i.name, i.value.trim()])));
+function addPages(csv, rows) {
+  const names = ["date", "customer", "amount", "offer", "discount"];
+  if (!rows.length) return csv;
+  let head = names;
+  if (csv) head = csv.replace(/^\ufeff/, "").split(/\r?\n/, 1)[0].split(",").map((h) => h.trim().replace(/"/g, "").toLowerCase());
+  const lines = rows.map((r) => head.map((h) => cell(h === "customer" ? codeFor(r.customer) : r[h] ?? "")).join(","));
+  return [csv ? csv.trimEnd() : names.join(","), ...lines].join("\n");
+}
+async function smaller(file) {
+  const picture = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => { throw new Error("This is not a photo I can open."); });
+  const scale = Math.min(1, 1800 / Math.max(picture.width, picture.height)), c = el("canvas", { width: Math.round(picture.width * scale), height: Math.round(picture.height * scale) });
+  c.getContext("2d").drawImage(picture, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", .85);
+}
+async function scan(file) {
+  const page = $("page"), before = pageRows().length;
+  let image;
+  $("khata").disabled = $("sample-page").disabled = true;
+  try {
+    image = await smaller(file);
+    const photo = el("div", { className: "photo reading" }, el("img", { src: image, alt: "Your khata page" }), el("i"));
+    page.querySelector(".photo")?.remove();
+    page.prepend(photo);
+    page.querySelector(".note")?.remove();
+    page.append(text("p", "Reading the handwriting ...", "note"));
+    const r = await api("/khata", { image: image.split(",")[1] });
+    photo.classList.remove("reading");
+    if (!page.querySelector("table")) page.querySelector(".note").before(el("div", { className: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, ...["Date", "Customer", "Rs", "Offer", "%", ""].map((h) => text("th", h)))), el("tbody"))));
+    const body = page.querySelector("tbody");
+    for (const row of r.rows) {
+      const tr = el("tr", { className: row.look.length ? "look" : "" });
+      for (const [name, label] of [["date", "Date"], ["customer", "Customer"], ["amount", "Amount"], ["offer", "Offer"], ["discount", "Discount"]]) {
+        const input = el("input", { name, value: name === "discount" ? row[name] || "" : row[name] ?? "" });
+        input.setAttribute("aria-label", label);
+        tr.append(el("td", {}, input));
+      }
+      if (row.look.length) tr.title = row.look.join(", ");
+      tr.append(el("td", {}, el("button", { type: "button", textContent: "✕", title: "Remove this row", onclick: () => tr.remove() })));
+      body.append(tr);
+    }
+    page.querySelector(".note").textContent = `Gemini read ${r.rows.length} sales.` + (r.to_check ? ` Please check the ${r.to_check} marked in yellow.` : " Please check them.") + " Names become codes before anything is saved, and the photo is not stored.";
+  } catch (error) {
+    page.querySelector(".photo")?.classList.remove("reading");
+    page.querySelector(".note")?.remove();
+    page.append(text("p", error.message, "note bad"));
+    if (!before) page.querySelector("table")?.closest(".scroll").remove();
+  }
+  $("khata").disabled = $("sample-page").disabled = false;
+}
+$("khata").onchange = async (e) => { const file = e.target.files[0]; if (file) await scan(file); e.target.value = ""; };
+$("sample-page").onclick = async () => scan(await (await fetch("khata_sample.jpg")).blob());
 
 function open(b) {
   reset();

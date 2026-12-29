@@ -69,5 +69,9 @@ class NewBusiness(Body):
     csv: str = Field(min_length=10)
 
 
+class Khata(Body):
+    image: str = Field(min_length=20, max_length=4_100_000, description="A JPEG, PNG or WebP photo in base64")
+
+
 class NewSales(Body):
     csv: str = Field(min_length=10)
