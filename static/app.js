@@ -958,7 +958,7 @@ function timeMachine(leak) {
     }
     if (t.weeks_lost) {
       const from = performance.now(), tick = (now) => {
-        const p = still ? 1 : Math.min(1, (now - from) / 1100);
+        const p = still ? 1 : Math.min(1, Math.max(0, now - from) / 1100);
         cost.textContent = rs(Math.round(t.cost_of_waiting * (1 - (1 - p) ** 3)));
         if (p < 1) requestAnimationFrame(tick);
       };
