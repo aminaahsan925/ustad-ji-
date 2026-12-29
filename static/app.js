@@ -226,6 +226,7 @@ function drawBusiness(b) {
   $("log").replaceChildren();
   document.querySelectorAll("#tabs button").forEach((t) => t.setAttribute("aria-pressed", t.dataset.id === b.business_id));
   $("source").textContent = b.company ? "Now visiting " + b.title : b.is_sample ? "Mock data only" : "Your uploaded file";
+  $("shop").textContent = b.title;
   const down = b.change_pct < 0;
   $("lead").textContent = b.change_pct === 0 ? "Sales are not growing" : down ? "Sales are down" : "Sales are up";
   $("change").textContent = Math.abs(b.change_pct) + "%";
@@ -242,6 +243,41 @@ function drawBusiness(b) {
   }));
   $("chart").setAttribute("aria-label", "Sales by week: " + b.weeks.map((w) => `${w.start} ${rs(w.sales)}`).join(", "));
 }
+
+gsap.registerPlugin(ScrollTrigger);
+
+// A feature gets the whole page. The animation belongs to the opening screen, and one button brings it back.
+
+let watching = false; // the visitor asked for the animation beside a feature
+function focusPage() {
+  const root = document.documentElement.classList, on = root.contains("feature") && !watching;
+  $("watch").textContent = on ? "Show animation" : "Hide animation";
+  if (root.contains("focus") === on) return;
+  root.toggle("focus", on);
+  ScrollTrigger.refresh();
+}
+function feature(open) {
+  document.documentElement.classList.toggle("feature", open);
+  $("back").hidden = $("watch").hidden = !open;
+  if (!open) watching = false;
+  focusPage();
+  if (open && !watching) scrollTo(0, 0);
+}
+$("watch").onclick = () => {
+  watching = !watching;
+  focusPage();
+  if (watching) ($("story").childElementCount ? $("story").lastElementChild : $("start")).scrollIntoView({ block: "start" });
+  else scrollTo(0, 0);
+};
+$("back").onclick = () => {
+  reset();
+  company = null;
+  feature(false);
+  history.replaceState(null, "", location.pathname);
+  setScene({ own: true, map: null, view: null });
+  drawBusiness(businesses.find((b) => b.business_id === "restaurant") || businesses[0]);
+  $("choose").scrollIntoView({ block: "start" });
+};
 
 function reset() {
   session += 1;
@@ -263,6 +299,7 @@ function lockSuspect(suspect) {
 
 async function begin(suspect) {
   const mine = session;
+  if ($("back").hidden) feature(true);
   lockSuspect(suspect);
   showError("");
   try {
@@ -524,6 +561,7 @@ async function openCompany(id) {
   }
   if (mine !== session) return;
   $("start").hidden = true;
+  feature(true);
   history.replaceState(null, "", "#c-" + id);
   Object.assign(loss, { month: Math.max(0, company.sales_before - company.sales_after), since: performance.now(), back: 0, won: null });
   $("counter").hidden = !loss.month;
@@ -533,7 +571,7 @@ async function openCompany(id) {
   const card = el("section", { className: "card company" }, text("h2", company.title), text("p", "An invented company with mock data.", "by"),
     el("div", { className: "facts" }, ...[[big(company.sales_after), "sales in 4 weeks"], [`${company.sales_change_pct}%`, "change in sales"], [company.branches, `branches in ${new Set(company.map.map((b) => b.city)).size} cities`], [company.sales_rows.toLocaleString("en-US"), "sales in the files"]]
       .map(([n, what]) => el("p", {}, text("b", n), text("span", what)))),
-    text("p", "Each tower is one branch. Its height is its sales. Which one needs help first?"), el("div", { className: "actions" }, go));
+    text("p", "Each tower is one branch. Its height is its sales.", "beside"), text("p", "Which branch needs help first?"), el("div", { className: "actions" }, go));
   go.onclick = () => { go.parentElement.remove(); scanCompany(); };
   add(card);
   ScrollTrigger.refresh();
@@ -656,6 +694,7 @@ async function startTogether(budget) {
 
 function openTogether(state) {
   together = { id: state.bazaar_id, seen: 0 };
+  feature(true);
   history.replaceState(null, "", "#s-" + state.bazaar_id);
   const shops = state.shops.map((s) => businesses.find((b) => b.business_id === s.shop)).filter(Boolean);
   loss.month = shops.reduce((sum, b) => sum + Math.max(0, b.sales_before - b.sales_now), 0);
@@ -1200,9 +1239,9 @@ $("open-upload").onclick = () => {
   $("start").hidden = true;
   $("upload").hidden = false;
   $("problems").hidden = true;
-  $("upload").scrollIntoView({ block: "start" });
+  feature(true);
 };
-$("cancel-upload").onclick = () => reset();
+$("cancel-upload").onclick = () => $("back").click();
 $("upload").onsubmit = async (event) => {
   event.preventDefault();
   const form = event.target, button = form.querySelector(".primary");
@@ -1295,8 +1334,7 @@ function open(b) {
   history.replaceState(null, "", b.is_sample && !b.company ? location.pathname : "#b-" + b.business_id);
   setScene({ own: false });
   drawBusiness(b);
-  toStory();
-  ScrollTrigger.refresh();
+  feature(true);
 }
 
 // Past the opening screen, to the business
@@ -1342,7 +1380,7 @@ async function load() {
       $("start").hidden = true;
       openTogether(state);
       await showTogether(state, 0);
-      toStory(false);
+      if (!$("back").hidden) scrollTo(0, 0);
       workTogether(state);
     } else if (companies.some((c) => saved === "c-" + c.company_id)) {
       await openCompany(saved.slice(2));
@@ -1358,10 +1396,11 @@ async function load() {
       }
       runId = saved;
       drawBusiness(businesses.find((b) => b.business_id === run.business_id));
+      feature(true);
       lockSuspect(run.suspect);
       drawJourney(run.journey.stops.some((s) => s.cycle < run.cycle) ? { ...run.journey, ...before(run) } : { stops: [] });
       for (const e of run.events) { show(e.type, e.data); lastSeq = e.seq; }
-      toStory(false);
+      if (!$("back").hidden) scrollTo(0, 0);
       listen();
     }
   } catch (error) {
@@ -1373,7 +1412,6 @@ load();
 
 // Scrolling flies the camera (GSAP ScrollTrigger), and each part of the page fades and sharpens as it arrives
 
-gsap.registerPlugin(ScrollTrigger);
 const moved = () => document.dispatchEvent(new Event("scene"));
 gsap.timeline({ scrollTrigger: { trigger: "header", start: "top top", end: "bottom 15%", scrub: 1.2 }, onUpdate: moved })
   .to(window.flight, { into: 1, ease: "none", duration: 1 }, 0)
