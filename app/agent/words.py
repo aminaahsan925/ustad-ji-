@@ -34,6 +34,10 @@ def fill(template: str, facts: dict[str, str]) -> str:
     return _PLACEHOLDER.sub(lambda m: facts[m.group(1)], template)
 
 
+def must_use(required: tuple[str, ...]) -> str:
+    return " You must use each of these placeholders: " + ", ".join("{{" + r + "}}" for r in required) + "." if required else ""
+
+
 def usable(template: str, facts: dict[str, str], required: tuple[str, ...]) -> bool:
     names = set(_PLACEHOLDER.findall(template))
     words = _PLACEHOLDER.sub("", template)

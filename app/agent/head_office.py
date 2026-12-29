@@ -110,8 +110,9 @@ def verdict(chain: str, known: dict[str, dict], gemini: GeminiPlanner | None) ->
     by = "Built-in wording"
     if gemini:
         try:
-            draft = gemini.write("Explain to the head office which branch to visit first and why.", facts)
-            if words.usable(draft, facts, ("branch", "leak", "leaking")):
+            required = ("branch", "leak", "leaking")
+            draft = gemini.write("Explain to the head office which branch to visit first and why." + words.must_use(required), facts)
+            if words.usable(draft, facts, required):
                 template, by = draft, "Gemini"
         except PlannerError:
             log.warning("chain=%s verdict fell back to built-in wording", chain)

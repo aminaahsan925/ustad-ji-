@@ -3,11 +3,13 @@
     GOOGLE_CLOUD_PROJECT=... python -m scripts.gemini_probe
 """
 
+import base64
 import json
 import logging
 import os
 import tempfile
 import time
+from pathlib import Path
 
 os.environ.setdefault("SQLITE_PATH", tempfile.mktemp(suffix=".db"))
 
@@ -21,10 +23,10 @@ seen = []
 original = planners.GeminiPlanner._generate
 
 
-def watched(self, prompt, config):
+def watched(self, prompt, config, thinking=None):
     start = time.time()
     try:
-        response = original(self, prompt, config)
+        response = original(self, prompt, config, thinking)
     except Exception as error:
         seen.append((round(time.time() - start, 1), f"ERROR {error} / {error.__cause__!r}"))
         raise
@@ -56,3 +58,17 @@ with TestClient(app) as web:
     web.get(f"/api/runs/{run}/stream")
     state = web.get(f"/api/runs/{run}").json()
     show("shop run", {"engine": state["engine"], "written": [e["data"].get("written_by") for e in state["events"] if "written_by" in e["data"]]})
+    version = [e["data"] for e in state["events"] if e["type"] == "offer"][-1]["plan_version"]
+    r = web.post(f"/api/runs/{run}/refuse", json={"text": "15 feesad se zyada nahi"}).json()
+    show("refusal in Roman Urdu", r)
+    web.get(f"/api/runs/{run}/stream")
+    version = [e["data"] for e in web.get(f"/api/runs/{run}").json()["events"] if e["type"] == "offer"][-1]["plan_version"]
+    web.post(f"/api/runs/{run}/approve", json={"plan_version": version})
+    for language in ("roman", "english"):
+        show(f"message, {language}", web.get(f"/api/runs/{run}/message", params={"language": language}).json())
+    page = base64.b64encode(Path("static/khata_sample.jpg").read_bytes()).decode()
+    r = web.post("/api/khata", json={"image": page}).json()
+    seen.clear()
+    show("khata", {"rows": len(r.get("rows", [])), "to_check": r.get("to_check"), "detail": r.get("detail")})
+    for row in r.get("rows", []):
+        print("  ", row["date"], row["customer"], row["amount"], row["offer"], row["discount"], row["look"])
