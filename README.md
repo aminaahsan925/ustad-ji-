@@ -2,7 +2,9 @@
 
 **Attach it to any business. It finds the biggest leak in the sales, tests a fix, learns from the result and moves to the next leak.**
 
-GDG Peshawar BuildSprint 2026, Category 2: Merchant Growth. By Amina Abru.
+**Built by Amina Abru**, solo, for GDG Peshawar BuildSprint 2026, Category 2: Merchant Growth. Idea, product decisions, testing and deployment by Amina. Claude was used as a coding assistant. The agent runs on Gemini (Vertex AI) and Google Cloud Run.
+
+**Live app:** https://ustad-ji-kieiqd2xha-uc.a.run.app
 
 In Pakistan, "Ustad Ji" is the expert you call when something is broken. This one fixes sales. (The repository keeps its first working name, Izafa.) The sample businesses use mock data. Nothing is ever sent to a customer.
 
