@@ -59,6 +59,8 @@ class GeminiPlanner:
         self.client = client
 
     def _generate(self, prompt: str | list, config: dict):
+        if settings.gemini_thinking:
+            config = config | {"thinking_config": {"thinking_level": settings.gemini_thinking}}
         for attempt in (1, 2):
             try:
                 return self.client.models.generate_content(model=settings.gemini_model, contents=prompt, config=config)

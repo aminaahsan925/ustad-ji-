@@ -25,6 +25,7 @@ class Settings:
     location: str = os.getenv("GOOGLE_CLOUD_LOCATION", "global")
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")  # from AI Studio. Not needed with a Google Cloud project
     gemini_model: str = os.getenv("GEMINI_MODEL", "") or "gemini-3.8-flash"
+    gemini_thinking: str = os.getenv("GEMINI_THINKING", "low")  # these are short choices, and owners are waiting
     gemini_timeout_ms: int = _int("GEMINI_TIMEOUT_MS", 20_000)
     gemini_runs_per_day: int = _int("GEMINI_RUNS_PER_DAY", 200)
     gemini_office_steps_per_day: int = _int("GEMINI_OFFICE_STEPS_PER_DAY", 600)  # all visitors together
