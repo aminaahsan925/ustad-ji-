@@ -313,4 +313,3 @@ One row per sale, at least 4 weeks, up to 20,000 rows and 2 MB. Uploads are dele
 ## Credits
 
 - Open source: FastAPI, Uvicorn, Google Gen AI SDK, Psycopg, pytest, HTTPX. Three.js. GSAP with ScrollTrigger (GreenSock standard licence). Fonts: Anton, IBM Plex Mono and Gulzar (SIL Open Font License).
-- The first version of this code was written with help from Claude (Anthropic), during the event.
