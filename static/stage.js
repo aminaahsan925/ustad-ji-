@@ -1034,11 +1034,13 @@ function start() {
     stormy = false;
   }
 
+  const behind = () => document.documentElement.classList.contains("focus"); // blurred behind a feature
   function target(s) {
     const { into, out } = window.flight, story = document.getElementById("story");
     const live = s.view && story.offsetHeight && story.getBoundingClientRect().top < innerHeight * 0.75;
     const mix = ([a, b], [c, d], k) => { toEye.set(...a).lerp(spot.set(...c), k); toLook.set(...b).lerp(spot.set(...d), k); };
-    if (live || (s.view === "map" && into > 0.5)) mix(VIEWS[s.view], VIEWS[s.view], 0);
+    if (behind()) { toEye.copy(HIGH); toLook.set(4, 21, -60); } // over the roofs, where the lanterns are
+    else if (live || (s.view === "map" && into > 0.5)) mix(VIEWS[s.view], VIEWS[s.view], 0);
     else if (out > 0) mix(VIEWS.inside, VIEWS.sales, smooth(out));
     else mix(VIEWS.hero, VIEWS.inside, smooth(into));
     return { live, into };
@@ -1252,7 +1254,7 @@ function start() {
     const { live, into } = target(s), arrive = still ? 1 : Math.min(1, age / 6), pace = live ? 1.25 : arrive < 1 ? 0.12 + arrive * arrive * 2.4 : 6, trip = eye.distanceTo(toEye);
     const fly = still || into > 0.02 || s.view === "map" || live ? 9 : (age - (FALLS + 1.5)) / RIDE;
     const speed = fly > 0 && fly < 1.3 ? 3 : pace;
-    if (fly > 0 && fly < 1) { // look up and follow him down
+    if (fly > 0 && fly < 1 && !behind()) { // look up and follow him down
       const watch = smooth(clamp(fly * 6)) * (1 - smooth(clamp((fly - 0.72) / 0.28))) * 0.92;
       toLook.lerp(spot.set(ustad.position.x, ustad.position.y + 1, ustad.position.z), watch);
     }
@@ -1510,7 +1512,7 @@ function start() {
   function resize() {
     const w = host.clientWidth, h = host.clientHeight;
     if (!w || !h) return;
-    const ratio = Math.min(devicePixelRatio, LEVELS[level][0]);
+    const ratio = behind() ? 0.5 : Math.min(devicePixelRatio, LEVELS[level][0]);
     if (wetStreet) wetStreet.visible = LEVELS[level][1];
     renderer.setPixelRatio(ratio);
     renderer.setSize(w, h, false);
@@ -1525,11 +1527,13 @@ function start() {
   // Draw only while the world can be seen. With animation paused, draw only when something changes.
   // On a slow device the picture gets softer instead of jerky. window.slowTest lets a test machine without a graphics card catch up, or step through the film by hand.
   let last = 0, seen = true, pending = false, slow = 0, frames = 0;
+  let skipped = 0;
   function loop(ms) {
     pending = false;
+    if (behind() && !still && skipped++ % 3) return draw(); // a third of the frames is plenty for a blur
     const now = ms / 1000, gap = now - last || 0.016, dt = Math.min(window.slowTest ? 0.6 : 0.05, gap);
     last = now;
-    if (!window.slowTest && gap < 0.5) { slow += gap; frames++; }
+    if (!window.slowTest && !behind() && gap < 0.5) { slow += gap; frames++; }
     if (frames === 24) { if (slow / 24 > 0.0225 && level < LEVELS.length - 1) { level++; resize(); } slow = frames = 0; }
     if (seen && !document.hidden) frame(now, dt);
     if (!still && seen && !document.hidden) draw();
@@ -1539,6 +1543,7 @@ function start() {
   new IntersectionObserver(([e]) => { seen = e.isIntersecting; draw(); }).observe(host);
   new ResizeObserver(resize).observe(host);
   for (const name of ["visibilitychange", "scene"]) document.addEventListener(name, draw);
+  document.addEventListener("focuspage", resize);
   document.addEventListener("motion", () => { still = window.calm; draw(); });
   addEventListener("scroll", draw, { passive: true });
   document.body.classList.add("solid");

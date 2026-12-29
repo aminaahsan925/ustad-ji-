@@ -307,11 +307,16 @@ body:not(.ready) :is(.hud, .room) { opacity: 0; }
 .calm *, .calm *::before, .calm *::after { animation: none !important; transition: none !important; }
 .calm .working::after { width: auto; }
 
-/* A feature is open: the animation steps aside and the page belongs to the feature */
+/* A feature is open: the page belongs to the feature, and the bazaar glows out of focus behind it */
 #back { min-height: 2.75rem; margin-bottom: .75rem; border-color: var(--gold); background: #05080ccc; color: var(--gold); }
 html.focus { background: #101619; }
-.focus body #stage, .focus header, .focus .room, .focus #choose, .focus #motion, .focus #counter { display: none; }
-.focus .hud { inset: 0 0 auto; height: 4.25rem; padding: 0 1rem; align-content: center; background: #05080c; border-bottom: 1px solid #e2bf7d40; }
+.focus body #stage { position: fixed; inset: 0; z-index: 0; height: 100%; pointer-events: none; }
+.focus #stage canvas { filter: blur(7px) saturate(1.3) brightness(1.7); transform: scale(1.06); }
+.focus #stage > :not(canvas) { display: none !important; }
+.focus #stage::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 90% 60% at 50% 100%, #7a3f16, transparent), linear-gradient(#142a4d, #2b1c33); mix-blend-mode: screen; opacity: .8; }
+.focus main { position: relative; z-index: 1; }
+.focus header, .focus .room, .focus #choose, .focus #motion, .focus #counter { display: none; }
+.focus .hud { inset: 0 0 auto; height: 4.25rem; padding: 0 1rem; align-content: center; background: #05080cf7; border-bottom: 1px solid #e2bf7d40; }
 .focus .hud .brand { width: 9.5rem; margin: 0; filter: none; }
 .focus .switches { inset: .75rem 1rem auto auto; }
 .focus body #chart { position: static !important; width: auto; height: auto; overflow: visible; clip-path: none; }

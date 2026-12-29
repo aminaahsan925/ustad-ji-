@@ -246,7 +246,7 @@ function drawBusiness(b) {
 
 gsap.registerPlugin(ScrollTrigger);
 
-// A feature gets the whole page. The animation belongs to the opening screen, and one button brings it back.
+// A feature gets the whole page, with the animation blurred behind it. One button makes it sharp again.
 
 let watching = false; // the visitor asked for the animation beside a feature
 function focusPage() {
@@ -254,6 +254,7 @@ function focusPage() {
   $("watch").textContent = on ? "Show animation" : "Hide animation";
   if (root.contains("focus") === on) return;
   root.toggle("focus", on);
+  document.dispatchEvent(new Event("focuspage"));
   ScrollTrigger.refresh();
 }
 function feature(open) {
