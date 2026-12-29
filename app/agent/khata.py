@@ -5,6 +5,7 @@ The photo is not stored. A row that is not a possible sale is marked, never repa
 
 import base64
 import binascii
+import re
 from datetime import date
 
 from app.agent.planners import GeminiPlanner
@@ -46,6 +47,8 @@ def check(raw: dict, today: date) -> dict:
     if type(amount) is not int or not 1 <= amount <= MAX_AMOUNT:
         amount = None
         look.append("no clear amount")
+    if not discount and (said := re.search(r"(\d{1,2})\s*%", str(raw.get("offer") or ""))):
+        discount = int(said[1])  # "10% off" written as an offer
     if type(discount) is not int or not 0 <= discount <= 95:
         discount = 0
         look.append("check the discount")
