@@ -1,22 +1,67 @@
-# Ustad Ji (استاد جی)
+<p align="center"><img src="docs/hero.jpg" alt="Ustad Ji in the bazaar at night, beside towers of gold coins" width="100%"></p>
 
-**Attach it to any business. It finds the biggest leak in the sales, tests a fix, learns from the result and moves to the next leak.**
+# Ustad Ji (استاد جی) 🥸
+
+### *"Sales gir gayi? Fikar na karo. Main dekhta hoon!"*
+
+**Every shop has a leak. Ustad Ji finds it, fixes it with you, and then proves whether his own idea worked.**
+
+### 👉 [Meet him live](https://ustad-ji-kieiqd2xha-uc.a.run.app)
 
 **Built by Amina Abru**, solo, for GDG Peshawar BuildSprint 2026, Category 2: Merchant Growth. Idea, product decisions, testing and deployment by Amina. Claude was used as a coding assistant. The agent runs on Gemini (Vertex AI) and Google Cloud Run.
 
-**Live app:** https://ustad-ji-kieiqd2xha-uc.a.run.app
+> In Pakistan, "Ustad Ji" is the expert you call when something is broken. This one fixes sales. All shops use mock data, and nothing is ever sent to a customer.
 
-In Pakistan, "Ustad Ji" is the expert you call when something is broken. This one fixes sales. (The repository keeps its first working name, Izafa.) The sample businesses use mock data. Nothing is ever sent to a customer.
+## 🎬 The story in 30 seconds
 
-## What it does
+**Owner:** "Sales are down 20%. It must be the weather."
+
+**Ustad Ji:** "I checked. Rain explains only 2.1%. **214 good customers left you.** Purane gahak aise ghayab hue, jaise shaadi mein khana!"
+
+**Owner:** "Then give everyone 45% off!"
+
+**Margin Guardian:** "**No.** You would lose money on every sale."
+
+**Ustad Ji:** "20% off, only for lost customers. I will hold some back, so we know the truth."
+
+*Two simulated weeks later...*
+
+**Ustad Ji:** "It looks like Rs 9,232. But Rs 7,424 would have come anyway. The real extra profit is **Rs 1,808**. I stopped it where it failed."
+
+Most tools would have shown you the Rs 9,232.
+
+## 💪 His powers
+
+| | Power | What he does |
+|---|---|---|
+| ⏳ | **Time Machine** | Replays your past weeks and shows when he would have caught the problem |
+| 🎲 | **1,000 Futures** | Rehearses an offer 1,000 times before you spend a rupee |
+| 🛡️ | **Margin Guardian** | Blocks any offer that breaks your limits, even his own |
+| ⚖️ | **Honest Proof** | Holds customers back to find what the offer really earned |
+| 📷 | **Khata Scan** | Turns a photo of a handwritten register into sales data |
+| 🎤 | **Your language** | Ask in English, Urdu or Roman Urdu: "Agar 30% discount doon to?" |
+
+| ⏳ Time Machine | 🎲 1,000 Futures | ⚖️ Honest Proof |
+|---|---|---|
+| ![Time Machine](docs/time_machine.jpg) | ![1,000 Futures](docs/futures.jpg) | ![Real extra profit](docs/proof.jpg) |
+
+## 🧠 Who does what
+
+| Gemini thinks | Python counts | The owner decides |
+|---|---|---|
+| Chooses the steps, understands the owner, explains, reads the khata | Every number, every limit, every check | Nothing starts without approval |
+
+If Gemini fails, fixed rules take over and the page says so.
+
+## 🔧 How he works
 
 1. **Listens.** The owner says what he thinks is wrong. The agent tests that theory fairly.
 2. **Finds the leak.** It checks the weather, lost customers, discounts that lose money and quiet days, then sizes each leak in rupees.
-3. **Makes an offer.** Margin Guardian blocks anything outside the owner's limits, including the agent's own ideas.
+3. **Makes an offer.** Margin Guardian blocks anything outside the owner's limits.
 4. **Listens again.** The owner can refuse in English or Roman Urdu: "15% se zyada nahi, budget 40 hazar".
 5. **Runs a fair trial.** After approval, one customer in three is held back and gets no offer.
-6. **Judges itself.** It compares both groups to find the real extra profit, then keeps, narrows or stops its own offer. It can only shrink an approved offer, never grow it.
-7. **Remembers and continues.** It keeps every lesson, moves to the next leak, and tries a different approach where the first one failed.
+6. **Judges himself.** He keeps, narrows or stops his own offer. He can only shrink an approved offer, never grow it.
+7. **Remembers.** He moves to the next leak and tries something different where the first idea failed.
 
 ### A whole journey: the bakery
 
@@ -117,6 +162,30 @@ uvicorn app.main:app --reload
 Open http://localhost:8000. API docs are at http://localhost:8000/docs.
 
 No key or internet is needed: without Gemini, a rule-based planner runs the same tools and the page says so.
+
+## ✅ Test results, failures included
+
+- **Automated tests:** 390 of 390 pass.
+- **Test scenarios, local copy, rule-based planner (no Gemini), 29 December 2026:** 18 of 18 runs pass. Some scenarios ran more than once.
+- **Live on Cloud Run with Gemini:** the same check was watched for 15 of its 18 runs. All 15 passed, one of them after Gemini did not answer and the fixed rules took over. The last 3 results were not recorded.
+
+| Scenario | Result (local) |
+|---|---|
+| Questions in the owner's own words, and an honest I can't | Pass |
+| Head office: 24 branches checked, the worst one found | Pass |
+| The brief: three shops share Rs 50,000, the salon refuses, the budget is cut | Pass |
+| Bakery: the whole journey through three leaks | Pass |
+| Restaurant: rain cleared, offer refused, repaired, tried and narrowed | Pass |
+| Salon: the agent stops its own failed offer | Pass |
+| Clothing shop: a smaller discount earns more | Pass |
+| Tea house: rain is guilty, so no money is spent | Pass |
+
+**What failed along the way:**
+
+- Gemini first answered too slowly and some of its wording was rejected, so the built-in wording was shown. Fixed by lowering its thinking level and allowing 12 seconds.
+- "Which branch needs help first?" was refused by mistake. Fixed.
+- An "about to leave" customer warning was wrong on past data, so it was removed.
+- By design, the agent's own offer can fail: 20% off on the bakery's quiet Mondays lost Rs 5,710 in the simulated trial, and the agent stopped it.
 
 ## Test it
 
