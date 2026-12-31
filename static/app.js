@@ -94,8 +94,7 @@ const clips = {};
 let soundOn = false, ear = null, speaking = null;
 function setSound(on) {
   soundOn = on;
-  $("sound").textContent = on ? "Sound off" : "Sound on";
-  $("sound").setAttribute("aria-pressed", on);
+  $("sound").textContent = on ? "🔊 Turn sound off" : "🔇 Turn sound on"; // says what a click does, so it cannot be read as "it is on"
   if (!on) speaking?.pause();
   if (on && !ear) {
     try { ear = new AudioContext(); nightAir(); } catch { /* no effects on this device; the voice still works */ }
@@ -109,7 +108,7 @@ window.speak = (name) => {
   speaking?.pause();
   speaking = clips[name];
   speaking.currentTime = 0;
-  speaking.play().catch(() => {});
+  speaking.play().catch((e) => { if (e.name === "NotAllowedError") setSound(false); }); // the browser blocked it, so say so
 };
 const noise = () => {
   const b = ear.createBuffer(1, ear.sampleRate * 2, ear.sampleRate), d = b.getChannelData(0);
