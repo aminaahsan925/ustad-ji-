@@ -8,7 +8,7 @@
 
 ### 👉 [Meet him live](https://ustad-ji-kieiqd2xha-uc.a.run.app)
 
-**Built by Amina Abru**, solo, for GDG Peshawar BuildSprint 2026, Category 2: Merchant Growth. Idea, product decisions, testing and deployment by Amina. Claude was used as a coding assistant. The agent runs on Gemini (Vertex AI) and Google Cloud Run.
+**Built by Amina Abru**, solo, for GDG Peshawar BuildSprint 2026, Category 2: Merchant Growth. Idea, product decisions, testing and deployment by Amina. The agent runs on Gemini (Vertex AI) and Google Cloud Run.
 
 > In Pakistan, "Ustad Ji" is the expert you call when something is broken. This one fixes sales. All shops use mock data, and nothing is ever sent to a customer.
 
